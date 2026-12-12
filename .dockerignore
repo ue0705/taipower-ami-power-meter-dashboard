@@ -1,0 +1,15 @@
+*
+!Dockerfile
+!requirements-docker.txt
+!version.py
+!meters.py
+!storage.py
+!tariff.py
+!fetch_ami.py
+!bills.py
+!ebill.py
+!costs.py
+!alerts.py
+!keeper.py
+!app.py
+!templates/

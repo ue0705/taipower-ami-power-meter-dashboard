@@ -1,0 +1,4 @@
+# 容器裡只需要這些 (不含 Mac 才用的 playwright / browser-cookie3 / pypdf)
+requests>=2.32
+flask>=3.0
+python-dotenv>=1.0

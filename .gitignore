@@ -1,0 +1,14 @@
+.env
+state.json
+state.tmp
+chrome_profile/
+ami.db*
+raw/
+__pycache__/
+*.pyc
+bills/
+settings.json
+settings.tmp
+.DS_Store
+*.tmp
+deploy.env

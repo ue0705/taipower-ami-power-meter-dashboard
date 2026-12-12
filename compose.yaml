@@ -1,0 +1,40 @@
+# 在 NAS 上: docker compose up -d --build   (或在 Mac 執行 ./deploy.sh)
+x-common: &common
+  build:
+    context: .
+    args:
+      BUILD_TIME: ${BUILD_TIME:-}     # deploy.sh 會設定
+  image: ami-dashboard:latest
+  restart: unless-stopped             # NAS 重開機後自動啟動
+  env_file: .env                      # AMI_METERS、DISCORD_WEBHOOK_URL、DASHBOARD_URL (台電帳密不放 NAS)
+  environment:
+    TZ: Asia/Taipei
+    AMI_DATA_DIR: /app/data
+  dns:                                # 這台 QNAP 的 Docker 預設 DNS 查不到外部網址, 直接指定
+    - 1.1.1.1
+    - 8.8.8.8
+  volumes:
+    - ./data:/app/data                # ami.db / state.json / settings.json
+  logging:
+    driver: json-file
+    options:
+      max-size: "5m"
+      max-file: "3"
+
+services:
+  ami-web:
+    <<: *common
+    container_name: ami-web
+    command: ["python", "app.py", "--no-sync"]
+    ports:
+      - "8789:8789"                   # 儀表板: http://<NAS_IP>:8789/
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8789/api/version', timeout=8)"]
+      interval: 1m
+      timeout: 10s
+      start_period: 30s
+
+  ami-keeper:
+    <<: *common
+    container_name: ami-keeper
+    command: ["python", "keeper.py"]  # 每 10 分鐘續命、每小時同步、帳單、尖峰警示

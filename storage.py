@@ -1,0 +1,138 @@
+"""SQLite 儲存: 把台電 AMI JSON 塞進本機 DB (dedupe by PK)。"""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+from pathlib import Path
+from typing import Iterable
+
+DATA_DIR = Path(os.getenv("AMI_DATA_DIR") or Path(__file__).parent)   # 容器裡 = /app/data
+DB_PATH = DATA_DIR / "ami.db"
+
+import meters
+
+# 電號 → 位置名稱 (來自 .env 的 AMI_METERS, 見 meters.py)
+METERS = meters.NAMES
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS readings_15min (
+    cust_no    TEXT NOT NULL,
+    date       TEXT NOT NULL,    -- YYYY-MM-DD
+    time       TEXT NOT NULL,    -- HH:MM
+    power      REAL,             -- kWh (該 15 分鐘)
+    line_color TEXT,             -- 紅=尖峰 綠=離峰
+    is_missing INTEGER,
+    PRIMARY KEY (cust_no, date, time)
+);
+CREATE INDEX IF NOT EXISTS idx_15min_cust_date ON readings_15min (cust_no, date);
+
+CREATE TABLE IF NOT EXISTS readings_day (
+    cust_no    TEXT NOT NULL,
+    date       TEXT NOT NULL,    -- YYYY-MM-DD
+    unit       TEXT,             -- '0時','1時'... (4 時段)
+    col1       REAL, col2 REAL, col3 REAL, col4 REAL,
+    PRIMARY KEY (cust_no, date, unit)
+);
+
+CREATE TABLE IF NOT EXISTS readings_month (
+    cust_no    TEXT NOT NULL,
+    yyymm      TEXT NOT NULL,    -- 民國年-月
+    unit       TEXT,             -- 1日 2日 ...
+    col1       REAL, col2 REAL, col3 REAL, col4 REAL,
+    PRIMARY KEY (cust_no, yyymm, unit)
+);
+
+CREATE TABLE IF NOT EXISTS readings_year (
+    cust_no    TEXT NOT NULL,
+    yyy        TEXT NOT NULL,    -- 民國年
+    unit       TEXT,             -- 1月 2月 ...
+    col1       REAL, col2 REAL, col3 REAL, col4 REAL,
+    PRIMARY KEY (cust_no, yyy, unit)
+);
+
+CREATE TABLE IF NOT EXISTS sync_log (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    started   TEXT NOT NULL,     -- ISO datetime
+    finished  TEXT,
+    ok        INTEGER,           -- 0/1
+    note      TEXT
+);
+"""
+
+
+def connect() -> sqlite3.Connection:
+    # timeout=30: 寫入衝突時等到 30 秒
+    con = sqlite3.connect(DB_PATH, timeout=30.0)
+    # WAL: 讀/寫可以同時, 多 writer 排隊但不會立刻 locked
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("PRAGMA synchronous=NORMAL")
+    con.execute("PRAGMA busy_timeout=30000")
+    con.executescript(SCHEMA)
+    con.row_factory = sqlite3.Row
+    return con
+
+
+def ingest_fifteen(con: sqlite3.Connection, date: str, body: dict) -> int:
+    rows = body.get("listAMIBase15MinData") or []
+    n = 0
+    for r in rows:
+        con.execute(
+            "INSERT OR REPLACE INTO readings_15min (cust_no, date, time, power, line_color, is_missing)"
+            " VALUES (?,?,?,?,?,?)",
+            (r.get("custNo"), date, r.get("time"), r.get("power"), r.get("lineColor"), r.get("isMssingData", 0)),
+        )
+        n += 1
+    return n
+
+
+def ingest_day(con: sqlite3.Connection, date: str, body: dict) -> int:
+    rows = body.get("listAMIBase4PeriodData") or []
+    custNo = next((r.get("custNo") for r in rows if r.get("custNo")), None)
+    n = 0
+    for r in rows:
+        con.execute(
+            "INSERT OR REPLACE INTO readings_day (cust_no, date, unit, col1, col2, col3, col4)"
+            " VALUES (?,?,?,?,?,?,?)",
+            (r.get("custNo") or custNo, date, r.get("chartUnit"),
+             r.get("chartCol1"), r.get("chartCol2"), r.get("chartCol3"), r.get("chartCol4")),
+        )
+        n += 1
+    return n
+
+
+def ingest_month(con: sqlite3.Connection, yyymm: str, body: dict) -> int:
+    rows = body.get("listAMIBase4PeriodData") or []
+    custNo = next((r.get("custNo") for r in rows if r.get("custNo")), None)
+    n = 0
+    for r in rows:
+        con.execute(
+            "INSERT OR REPLACE INTO readings_month (cust_no, yyymm, unit, col1, col2, col3, col4)"
+            " VALUES (?,?,?,?,?,?,?)",
+            (r.get("custNo") or custNo, yyymm, r.get("chartUnit"),
+             r.get("chartCol1"), r.get("chartCol2"), r.get("chartCol3"), r.get("chartCol4")),
+        )
+        n += 1
+    return n
+
+
+def ingest_year(con: sqlite3.Connection, yyy: str, body: dict) -> int:
+    rows = body.get("listAMIBase4PeriodData") or []
+    custNo = next((r.get("custNo") for r in rows if r.get("custNo")), None)
+    n = 0
+    for r in rows:
+        con.execute(
+            "INSERT OR REPLACE INTO readings_year (cust_no, yyy, unit, col1, col2, col3, col4)"
+            " VALUES (?,?,?,?,?,?,?)",
+            (r.get("custNo") or custNo, yyy, r.get("chartUnit"),
+             r.get("chartCol1"), r.get("chartCol2"), r.get("chartCol3"), r.get("chartCol4")),
+        )
+        n += 1
+    return n
+
+
+def log_sync(con: sqlite3.Connection, started: str, finished: str, ok: bool, note: str) -> None:
+    con.execute(
+        "INSERT INTO sync_log (started, finished, ok, note) VALUES (?,?,?,?)",
+        (started, finished, 1 if ok else 0, note),
+    )

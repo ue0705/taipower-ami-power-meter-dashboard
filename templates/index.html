@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>台電 AMI Dashboard v{{ version }}</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" integrity="sha384-NrKB+u6Ts6AtkIhwPixiKTzgSKNblyhlk0Sohlgar9UHUBzai/sgnNNWWd291xqt" crossorigin="anonymous"></script>
+<script>document.documentElement.dataset.theme = localStorage.getItem('theme') || 'dark';</script>
+<style>
+  /* 主題: 預設夜色, data-theme="light" = 日間 */
+  :root {
+    color-scheme: dark;
+    --bg:#0b0d12; --card:#141821; --border:#1f2430; --input-border:#2a3140; --input-hover:#4a556b;
+    --text:#e7e9ee; --text2:#9aa4b7; --muted:#6b7589; --hover:#1a1f2b; --link:#6ea8ff;
+    --ok:#63D5B2; --bad:#ff6b6b; --warn:#ffd166; --orange:#f0a060; --weekend:#96b4ff;
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg:#f3f5f9; --card:#ffffff; --border:#dde2ea; --input-border:#c7cfdb; --input-hover:#8f9bb0;
+    --text:#1b2130; --text2:#4b5568; --muted:#7a8497; --hover:#eef2f8; --link:#2563eb;
+    --ok:#0f9a6e; --bad:#d64040; --warn:#b7791f; --orange:#c76a1e; --weekend:#3b5bd6;
+  }
+  body, .card, .kpi > div, .cycle > div, select, input, button { transition: background-color .2s, border-color .2s, color .2s; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "SF Pro", "PingFang TC", sans-serif;
+         margin: 0; background: var(--bg); color: var(--text); }
+  header { padding: 16px 24px; border-bottom: 1px solid var(--border);
+           display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; letter-spacing: 1px; }
+  header h1 .ver a { color: var(--link); text-decoration: none; }
+  header h1 .ver a:hover { text-decoration: underline; }
+  header h1 .ver { font-size: 12px; font-weight: 400; color: var(--muted); letter-spacing: 0; margin-left: 8px; }
+  header .status { margin-left: auto; font-size: 13px; color: var(--text2); }
+  main { padding: 20px 24px 60px; display: grid; gap: 20px;
+         grid-template-columns: 1fr 1fr; max-width: 1400px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+          padding: 16px; }
+  .card h2 { margin: 0 0 12px; font-size: 14px; font-weight: 600;
+             color: var(--text2); letter-spacing: 0.5px; text-transform: uppercase; }
+  .card.full { grid-column: 1 / -1; }
+  .ctrl { display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+          font-size: 13px; color: var(--text2); }
+  select, input[type=date], button {
+    background: var(--bg); color: var(--text); border: 1px solid var(--input-border);
+    border-radius: 6px; padding: 6px 10px; font: inherit;
+  }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--input-hover); }
+  button.primary { background: #3b82f6; border-color: #3b82f6; color: white; }
+  button.primary:hover { background: #2563eb; }
+  .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .kpi > div { background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+               padding: 10px 14px; }
+  .kpi .label { font-size: 11px; color: var(--muted); letter-spacing: 0.5px;
+                text-transform: uppercase; }
+  .kpi .value { font-size: 20px; font-weight: 600; margin-top: 2px; }
+  .kpi .unit { font-size: 12px; color: var(--text2); margin-left: 4px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 500; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+  canvas { max-height: 320px; }
+  .row { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+  .legend { font-size: 12px; color: var(--text2); }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin:0 4px 0 10px; vertical-align:-1px; }
+  .cycle { display:grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .cycle > div { background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:12px 14px; }
+  .cycle .big { font-size: 26px; font-weight: 700; }
+  .cycle .sub { font-size: 12px; color:var(--text2); margin-top:4px; line-height:1.6; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .diff-ok { color:var(--ok); } .diff-warn { color:var(--orange); } .diff-bad { color:var(--bad); }
+  .muted { color:var(--muted); }
+  input[type=number] { background:var(--bg); color:var(--text); border:1px solid var(--input-border); border-radius:6px; padding:6px 8px; font:inherit; width:80px; }
+  #alertTbl tbody tr { cursor:pointer; } #alertTbl tbody tr:hover { background:var(--hover); }
+  .warn { color:var(--warn); }
+  #themeSel { padding: 5px 8px; }
+  a { color: var(--link); }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } .kpi, .cycle { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>⚡ 台電 AMI Dashboard <span class="ver">v{{ version }} · build {{ build_time }} ·
+    <a href="https://service.taipower.com.tw/ebpps2/bill/myebill-overview" target="_blank" rel="noopener">台電 AMI 查詢 ↗</a></span></h1>
+  <span class="status" id="syncStatus">同步狀態載入中…</span>
+  <select id="themeSel" title="畫面風格">
+    <option value="dark">🌙 夜色</option>
+    <option value="light">☀️ 日間</option>
+  </select>
+  <button class="primary" id="syncBtn">立即同步</button>
+</header>
+
+<main>
+  <section class="card full">
+    <h2>本期電費估算 ・ 尚未出帳</h2>
+    <div class="cycle" id="cycle"></div>
+  </section>
+
+  <section class="card full">
+    <h2>每日用電 / 電費</h2>
+    <div class="row">
+      <label class="ctrl">天數
+        <select id="daysSel">
+          <option>7</option><option selected>30</option><option>60</option><option>90</option><option>180</option><option>365</option>
+        </select>
+      </label>
+      <label class="ctrl">單位
+        <select id="unitSel">
+          <option value="kwh" selected>度 (kWh)</option>
+          <option value="cost">電費 (元, 流動電費估算)</option>
+        </select>
+      </label>
+      <span class="legend">林口 (二段式)<span class="dot" style="background:#63D5B2"></span>離峰<span class="dot" style="background:#FF3333"></span>尖峰
+        ・ 陽明山 (累進)<span class="dot" style="background:#f0a060"></span>
+        ・ 底色：<span class="dot" style="background:rgba(110,150,255,0.45)"></span>週末<span class="dot" style="background:rgba(240,160,96,0.55)"></span>國定假日</span>
+    </div>
+    <canvas id="chartDaily"></canvas>
+  </section>
+
+  <section class="card full">
+    <h2>單日用電 ・ 兩電號對比</h2>
+    <div class="row">
+      <label class="ctrl">日期
+        <input type="date" id="dateSel">
+      </label>
+      <label class="ctrl">聚合
+        <select id="aggSel">
+          <option value="hour" selected>每小時 (kWh)</option>
+          <option value="15min">每 15 分鐘 (kW)</option>
+        </select>
+      </label>
+      <span class="legend" id="dayNote"></span>
+    </div>
+    <div class="kpi" id="kpi"></div>
+    <canvas id="chart15" style="margin-top:14px;"></canvas>
+  </section>
+
+  <section class="card full" id="alertCard">
+    <h2>⚠️ 尖峰充電警示 ・ 林口 (二段式)</h2>
+    <div class="row">
+      <label class="ctrl">門檻 <input type="number" id="thInput" step="0.5" min="0.5" max="50"> kWh/小時</label>
+      <button id="thSave">儲存門檻</button>
+      <span class="legend" id="thSaved"></span>
+      <label class="ctrl">範圍
+        <select id="alertDays"><option value="30">近 30 天</option><option value="90">近 90 天</option>
+          <option value="365" selected>近一年</option><option value="0">全部</option></select>
+      </label>
+    </div>
+    <div class="legend" style="margin-bottom:10px" id="alertNote"></div>
+    <div class="kpi" id="alertKpi"></div>
+    <div style="overflow-x:auto;margin-top:12px;max-height:420px;overflow-y:auto"><table id="alertTbl"></table></div>
+  </section>
+
+  <section class="card full">
+    <h2>帳單資訊(含公用電費) ・ 台電帳單 vs 本機AMI計算</h2>
+    <div class="row">
+      <label class="ctrl">電號 <select id="billMeter"></select></label>
+      <span class="legend">一列 = 一期帳單：林口 (二段式) 每月抄表、陽明山 (累進) 每兩個月抄表 ・
+        「費率重算」= 帳單度數 × 反推費率；「AMI 估算」= 本機 15 分鐘資料 × 費率 (國定假日算離峰)</span>
+    </div>
+    <div style="overflow-x:auto"><table id="billTbl"></table></div>
+  </section>
+
+  <section class="card full" id="sessCard">
+    <h2>🔑 台電 session</h2>
+    <div class="legend" id="sessState" style="margin-bottom:10px">讀取中…</div>
+    <div class="row">
+      <input type="password" id="sessInput" placeholder="貼上 SESSION cookie 的 Value" autocomplete="off"
+             style="flex:1;min-width:260px;background:var(--bg);color:var(--text);border:1px solid var(--input-border);border-radius:6px;padding:7px 9px;font:inherit">
+      <button id="sessSave">驗證並更新</button>
+      <span id="sessMsg" class="legend"></span>
+    </div>
+    <details style="margin-top:10px"><summary class="legend" style="cursor:pointer">怎麼取得 SESSION？</summary>
+      <ol class="legend" style="line-height:1.8;margin:8px 0 0 0">
+        <li>在任一台電腦用 Chrome / Edge 登入 <a href="https://service.taipower.com.tw/ebpps2/login" target="_blank">台電帳單網站 ↗</a></li>
+        <li>按 F12 → <b>Application</b> (應用程式) → 左邊 <b>Cookies</b> → <code>https://service.taipower.com.tw</code></li>
+        <li>找 Name 為 <b>SESSION</b> 那一列，複製 Value，貼到上面按「驗證並更新」</li>
+        <li>之後那台電腦<b>不要按登出</b>(直接關分頁即可)，也別再從別處登入，否則這個 session 會被踢掉</li>
+      </ol>
+      <div class="legend" style="margin-top:6px">送出後伺服器會先用它打台電確認有效才存；無效不會動到目前的 session。值存在專案資料夾的 state.json，不會顯示在網頁上。</div>
+    </details>
+  </section>
+
+  <section class="card">
+    <h2>同步歷史</h2>
+    <table id="syncLog"><thead>
+      <tr><th>開始</th><th>完成</th><th>結果</th><th>說明</th></tr>
+    </thead><tbody></tbody></table>
+  </section>
+
+  <section class="card">
+    <h2>本機資料範圍</h2>
+    <table id="rangeTbl"><thead>
+      <tr><th>電號</th><th>最早</th><th>最新</th><th>天數</th></tr>
+    </thead><tbody></tbody></table>
+  </section>
+</main>
+
+<script>
+
+const fmt = (n, d=2) => n == null ? '-' : Number(n).toLocaleString('en-US', {minimumFractionDigits:d, maximumFractionDigits:d});
+const money = (n) => n == null ? '-' : Math.round(n).toLocaleString('en-US');
+const q = (id) => document.getElementById(id);
+const api = async (p) => (await fetch(p)).json();
+
+const METERS = {{ meters|tojson }};
+const C = { off:'#63D5B2', peak:'#FF3333', ym:'#f0a060', grid:'#1f2430', tick:'#6b7589' };
+// 依主題變動的圖表顏色 (canvas 讀不到 CSS 變數, 這裡另外存一份)
+const THEMES = {
+  dark:  { grid:'#1f2430', tick:'#6b7589', legend:'#9aa4b7', weekBand:'rgba(255,255,255,0.045)', weekLine:'rgba(154,164,183,0.55)',
+           weekLabel:'#6b7589', weekendBg:'rgba(110,150,255,0.10)', weekendText:'rgba(150,180,255,0.9)',
+           holidayBg:'rgba(240,160,96,0.16)', holidayText:'rgba(240,160,96,0.95)',
+           peakBg:'rgba(255,51,51,0.10)', offBg:'rgba(99,213,178,0.07)', peakText:'rgba(255,120,120,0.85)', offText:'rgba(99,213,178,0.85)', threshold:'#ffd166' },
+  light: { grid:'#e3e7ee', tick:'#6b7589', legend:'#4b5568', weekBand:'rgba(30,50,90,0.045)', weekLine:'rgba(90,100,120,0.5)',
+           weekLabel:'#7a8497', weekendBg:'rgba(70,110,230,0.09)', weekendText:'rgba(50,80,200,0.9)',
+           holidayBg:'rgba(230,140,60,0.16)', holidayText:'rgba(190,100,20,0.95)',
+           peakBg:'rgba(230,40,40,0.08)', offBg:'rgba(20,170,120,0.08)', peakText:'rgba(200,40,40,0.85)', offText:'rgba(15,140,100,0.9)', threshold:'#d4930d' },
+};
+let T = THEMES[document.documentElement.dataset.theme] || THEMES.dark;
+C.grid = T.grid; C.tick = T.tick;
+const AXES = (ytitle) => ({
+  x: { stacked:true, ticks:{color:C.tick, maxTicksLimit:16}, grid:{color:C.grid} },
+  y: { stacked:true, ticks:{color:C.tick}, grid:{color:C.grid}, title:{display:true, text:ytitle, color:C.tick} },
+});
+
+let chartDaily, chart15;
+
+// ---------- 本期估算 ----------
+async function loadCycle() {
+  const rows = await api('/api/cycle');
+  q('cycle').innerHTML = rows.map(c => {
+    const split = c.tariff === 'tou2'
+      ? `尖峰 ${fmt(c.kwh_peak,1)} ・ 離峰 ${fmt(c.kwh_off,1)} 度<br>` : '';
+    const fixed = (c.basic_fee ? `基本電費 ${money(c.basic_fee)} + ` : '') +
+                  `公設分攤 ${money(c.public_fee_est)} (依前期推估) ${c.ebill_disc ? `− 電子帳單 ${-c.ebill_disc}` : ''}`;
+    return `<div>
+      <div class="label muted" style="font-size:12px">${c.name} ・ ${c.tariff==='tou2'?'二段式時間電價 (每月)':'累進電價 (雙月)'} ・ ${c.start} ~ ${c.end}</div>
+      <div class="big">≈ NT$ ${money(c.proj_total)} <span style="font-size:13px;color:var(--text2);font-weight:400">本期預估應繳</span></div>
+      <div class="sub">
+        已過 ${c.elapsed_days}/${c.total_days} 天 (資料到 ${c.data_until})：${fmt(c.kwh,1)} 度、流動電費 ${money(c.energy_fee)} 元<br>
+        ${split}
+        預估整期 ${fmt(c.proj_kwh,0)} 度 → 流動電費 ${money(c.proj_energy_fee)} 元；${fixed}<br>
+        <span class="muted">未計節電獎勵 (依去年同期比較)</span>
+      </div></div>`;
+  }).join('');
+}
+
+// ---------- 每日 ----------
+// 週分隔: 週一前畫一條直線, 每週底色深淺交替 (chart.$dates 是 YYYY-MM-DD 陣列)
+const weekBands = {
+  id: 'weekBands',
+  beforeDatasetsDraw(chart) {
+    const dates = chart.$dates; if (!dates || !dates.length) return;
+    const {ctx, chartArea:{top, bottom, left, right}, scales:{x}} = chart;
+    const step = dates.length > 1 ? x.getPixelForValue(1) - x.getPixelForValue(0) : (right - left);
+    const edge = i => Math.min(right, Math.max(left, x.getPixelForValue(i) - step / 2));
+    const monday = d => { const t = new Date(d + 'T00:00:00'); t.setDate(t.getDate() - (t.getDay() + 6) % 7); return t; };
+    // 依週 (週一起) 分段
+    const groups = [];
+    dates.forEach((d, i) => {
+      const k = monday(d).getTime();
+      if (!groups.length || groups[groups.length-1].k !== k) groups.push({k, s:i, e:i}); else groups[groups.length-1].e = i;
+    });
+    ctx.save();
+    groups.forEach((g, n) => {
+      const x0 = edge(g.s), x1 = g.e + 1 < dates.length ? edge(g.e + 1) : right;
+      if (n % 2 === 1) { ctx.fillStyle = T.weekBand; ctx.fillRect(x0, top, x1 - x0, bottom - top); }
+      if (new Date(dates[g.s] + 'T00:00:00').getDay() === 1 && g.s > 0) {   // 週一分隔線
+        ctx.strokeStyle = T.weekLine; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
+        ctx.beginPath(); ctx.moveTo(x0, top); ctx.lineTo(x0, bottom); ctx.stroke();
+      }
+      // 週末: 淡藍底; 國定假日: 橘色底 + 「假」(兩者重疊以假日為準)
+      for (let i = g.s; i <= g.e; i++) {
+        const h0 = edge(i), h1 = i + 1 < dates.length ? edge(i + 1) : right;
+        if (!chart.$holidays?.[i]) {
+          const wd = new Date(dates[i] + 'T00:00:00').getDay();
+          if (wd === 0 || wd === 6) { ctx.fillStyle = T.weekendBg; ctx.fillRect(h0, top, h1 - h0, bottom - top); }
+          continue;
+        }
+        ctx.fillStyle = T.holidayBg; ctx.fillRect(h0, top, h1 - h0, bottom - top);
+        ctx.setLineDash([]); ctx.fillStyle = T.holidayText; ctx.font = '11px system-ui'; ctx.textAlign = 'center';
+        ctx.fillText('假', (h0 + h1) / 2, top + 26);
+      }
+      if (x1 - x0 > 34) {   // 週標籤: 週一日期
+        const m = new Date(g.k);
+        ctx.setLineDash([]); ctx.fillStyle = T.weekLabel; ctx.font = '11px system-ui'; ctx.textAlign = 'left';
+        ctx.fillText(`週 ${m.getMonth()+1}/${m.getDate()}`, x0 + 4, top + 12);
+      }
+    });
+    ctx.restore();
+  }
+};
+
+function makeDaily() {
+  chartDaily = new Chart(q('chartDaily'), {
+    type: 'bar',
+    data: { labels: [], datasets: [
+      { label:'林口 離峰', stack:'lk', backgroundColor:C.off,  data:[], borderRadius:2 },
+      { label:'林口 尖峰', stack:'lk', backgroundColor:C.peak, data:[], borderRadius:2 },
+      { label:'陽明山',    stack:'ym', backgroundColor:C.ym,   data:[], borderRadius:2 },
+    ]},
+    options: {
+      responsive:true, maintainAspectRatio:false,
+      plugins: { legend:{ labels:{color:T.legend} },
+        tooltip:{ mode:'index', intersect:false, callbacks:{
+          title: (items) => {
+            const d = chartDaily.$dates?.[items[0].dataIndex]; if (!d) return items[0].label;
+            return `${d} (${'日一二三四五六'[new Date(d + 'T00:00:00').getDay()]})` + (items[0].label.includes('假') ? ' 假日' : '');
+          },
+          footer: (items) => {
+            const lk = items.filter(i => i.dataset.stack==='lk').reduce((a,i)=>a+(i.raw||0),0);
+            return `林口合計 ${fmt(lk)}`;
+          } } } },
+      interaction:{ mode:'index', intersect:false },
+      scales: AXES('kWh'),
+    },
+    plugins: [weekBands],
+  });
+}
+
+async function loadDaily() {
+  const days = Number(q('daysSel').value);
+  const unit = q('unitSel').value;
+  const [lk, ym] = await Promise.all(METERS.map(m => api(`/api/daily?meter=${encodeURIComponent(m)}&days=${days}`)));
+  const dates = [...new Set([...lk.days, ...ym.days].map(r => r.date))].sort();
+  const L = Object.fromEntries(lk.days.map(r => [r.date, r]));
+  const Y = Object.fromEntries(ym.days.map(r => [r.date, r]));
+  // 林口: 依帳單規則拆尖/離峰; 電費模式用各自單價拆
+  const lkOff = [], lkPeak = [], ymV = [];
+  dates.forEach(d => {
+    const r = L[d], y = Y[d];
+    if (r) {
+      if (unit === 'kwh') { lkOff.push(r.kwh_off); lkPeak.push(r.kwh_peak); }
+      else { lkOff.push(null); lkPeak.push(null); }     // 電費模式在下面算
+    } else { lkOff.push(null); lkPeak.push(null); }
+    ymV.push(y ? (unit === 'kwh' ? y.kwh : y.cost) : null);
+  });
+  if (unit === 'cost') {
+    // 尖/離峰電費 = 度數 × 當日單價 (以 API 的 cost 為準做比例校正)
+    dates.forEach((d, i) => {
+      const r = L[d]; if (!r) return;
+      const pr = rateOf(d);
+      const pk = r.kwh_peak * pr.peak, off = r.kwh_off * pr.off;
+      const k = (pk + off) ? r.cost / (pk + off) : 0;
+      lkPeak[i] = pk * k; lkOff[i] = off * k;
+    });
+  }
+  chartDaily.$dates = dates;
+  chartDaily.$holidays = dates.map(d => !!(L[d]?.holiday || Y[d]?.holiday));
+  chartDaily.data.labels = dates.map(d => d.slice(5) + (L[d]?.holiday ? ' 假' : ''));
+  chartDaily.data.datasets[0].data = lkOff;
+  chartDaily.data.datasets[1].data = lkPeak;
+  chartDaily.data.datasets[2].data = ymV;
+  chartDaily.options.scales.y.title.text = unit === 'kwh' ? 'kWh' : '元';
+  chartDaily.update();
+}
+
+// 前端用的二段式費率 (同 tariff.py), 只用來拆電費堆疊比例
+function rateOf(d) {
+  const m = Number(d.slice(5,7)), summer = m >= 6 && m <= 9, newRate = d >= '2025-10-01';
+  if (newRate) return summer ? {peak:5.16, off:2.06} : {peak:4.93, off:1.99};
+  return summer ? {peak:5.01, off:1.96} : {peak:4.78, off:1.89};
+}
+
+// ---------- 單日 ----------
+function toHourly(points) {
+  const b = Array.from({length:24}, () => ({sum:0, n:0, peak:0, cost:0}));
+  points.forEach(p => {
+    if (p.power == null) return;
+    const h = parseInt(p.time.slice(0,2), 10);
+    b[h].sum += p.power; b[h].n += 1;
+    if (p.bill_color === C.peak) b[h].peak += 1;
+    if (p.price != null) b[h].cost += p.power * p.price;
+  });
+  return b.map((x,h) => ({ label: String(h).padStart(2,'0')+':00', v: x.n ? x.sum : null,
+                           isPeak: x.peak * 2 > x.n, cost: x.cost }));
+}
+
+// 尖/離峰時段背景色 (依林口當天計費時段, 國定假日整天離峰): chart.$bands[i] = 'peak' | 'off' | null
+const periodBands = {
+  id: 'periodBands',
+  beforeDatasetsDraw(chart) {
+    const {ctx, chartArea:{top, bottom, left, right}, scales:{x}} = chart;
+    const kind = chart.$dayKind;   // {type:'weekend'|'holiday', text} : 整天離峰, 用跟每日圖一樣的底色
+    if (kind) {
+      ctx.save();
+      ctx.fillStyle = kind.type === 'holiday' ? T.holidayBg : T.weekendBg;
+      ctx.fillRect(left, top, right - left, bottom - top);
+      ctx.fillStyle = kind.type === 'holiday' ? T.holidayText : T.weekendText;
+      ctx.font = '12px system-ui'; ctx.textAlign = 'center';
+      ctx.fillText(kind.text, (left + right) / 2, top + 14);
+      ctx.restore();
+      return;
+    }
+    const bands = chart.$bands; if (!bands || !bands.length) return;
+    const n = chart.data.labels.length; if (!n) return;
+    const step = n > 1 ? x.getPixelForValue(1) - x.getPixelForValue(0) : (right - left);
+    // bar 圖每格置中, line 圖點在格線上: 兩者都以「點 ± 半格」當一格
+    const edge = i => Math.min(right, Math.max(left, x.getPixelForValue(i) - step / 2));
+    ctx.save();
+    let i = 0;
+    while (i < n) {
+      const b = bands[i]; let j = i;
+      while (j + 1 < n && bands[j + 1] === b) j++;
+      if (b) {
+        const x0 = edge(i), x1 = j + 1 < n ? edge(j + 1) : right;
+        ctx.fillStyle = b === 'peak' ? T.peakBg : T.offBg;
+        ctx.fillRect(x0, top, x1 - x0, bottom - top);
+        if (x1 - x0 > 30) {
+          ctx.fillStyle = b === 'peak' ? T.peakText : T.offText;
+          ctx.font = '11px system-ui'; ctx.textAlign = 'center';
+          ctx.fillText(b === 'peak' ? '尖峰' : '離峰', (x0 + x1) / 2, top + 12);
+        }
+      }
+      i = j + 1;
+    }
+    ctx.restore();
+  }
+};
+function bandsOf(points, perHour) {
+  const color = p => p.bill_color === C.peak ? 'peak' : p.bill_color === C.off ? 'off' : null;
+  if (!perHour) return points.map(color);
+  const h = Array(24).fill(null);
+  points.forEach(p => { const k = parseInt(p.time.slice(0,2), 10); const c = color(p); if (c === 'peak' || h[k] == null) h[k] = c ?? h[k]; });
+  return h;
+}
+
+function build15(type) {
+  if (chart15) chart15.destroy();
+  chart15 = new Chart(q('chart15'), {
+    type,
+    data: { labels: [], datasets: METERS.map((m,i) => ({ label:m, data:[],
+      borderColor: i===0 ? C.off : C.ym, backgroundColor: i===0 ? C.off : C.ym,
+      tension:0.3, pointRadius:0, borderWidth:2, borderRadius:3 })).concat(type === 'bar' ? [{
+        type:'line', label:'尖峰警示門檻', data:[], borderColor:T.threshold, backgroundColor:T.threshold, isThreshold:true,
+        borderDash:[6,4], pointRadius:0, borderWidth:1.5 }] : []) },
+    options: {
+      responsive:true, maintainAspectRatio:false,
+      plugins:{ legend:{labels:{color:T.legend}}, tooltip:{mode:'index', intersect:false} },
+      interaction:{ mode:'index', intersect:false },
+      scales:{ x:{ticks:{color:C.tick, maxTicksLimit:12}, grid:{color:C.grid}},
+               y:{ticks:{color:C.tick}, grid:{color:C.grid}, title:{display:true, text:'', color:C.tick}} }
+    },
+    plugins: [periodBands],
+  });
+}
+
+async function load15() {
+  const date = q('dateSel').value || new Date().toISOString().slice(0,10);
+  const agg  = q('aggSel').value;
+  const r = await api(`/api/compare?date=${date}`);
+  const type = agg === 'hour' ? 'bar' : 'line';
+  if (!chart15 || chart15.config.type !== type) build15(type);
+
+  const lk = r.meters[0];
+  const wd = new Date(date + 'T00:00:00').getDay(), wdName = '週' + '日一二三四五六'[wd];
+  const isHoliday = r.meters.some(m => m.holiday), isWeekend = wd === 0 || wd === 6;
+  chart15.$dayKind = isHoliday ? {type:'holiday', text:`國定假日 (${wdName}) ・ 林口整天離峰`}
+                   : isWeekend ? {type:'weekend', text:`${wdName} ・ 林口整天離峰`} : null;
+  q('dayNote').innerHTML = `<b style="color:${isHoliday ? 'var(--orange)' : isWeekend ? 'var(--weekend)' : 'var(--text)'}">${wdName}${isHoliday ? ' ・ 國定假日' : ''}</b> ・ ` +
+    '林口<span class="dot" style="background:#63D5B2"></span>離峰<span class="dot" style="background:#FF3333"></span>尖峰 ・ 背景色 = 林口當天計費尖/離峰時段 (週末藍底、國定假日橘底 = 整天離峰)';
+
+  if (agg === 'hour') {
+    const any = r.meters.find(m => m.points.length);
+    chart15.data.labels = any ? toHourly(any.points).map(h => h.label) : [];
+    r.meters.forEach((m, i) => {
+      const hs = toHourly(m.points);
+      const ds = chart15.data.datasets[i];
+      ds.data = hs.map(h => h.v);
+      ds.backgroundColor = m.tariff === 'tou2' ? hs.map(h => h.isPeak ? C.peak : C.off) : C.ym;
+    });
+    chart15.data.datasets[2].data = chart15.data.labels.map(() => TH);
+    chart15.$bands = lk.tariff === 'tou2' && lk.points.length ? bandsOf(lk.points, true) : null;
+    chart15.options.scales.y.title.text = 'kWh / 小時';
+  } else {
+    const times = r.meters.find(m => m.points.length)?.points.map(p => p.time) || [];
+    chart15.data.labels = times;
+    r.meters.forEach((m, i) => {
+      const pm = Object.fromEntries(m.points.map(p => [p.time, p.power]));
+      chart15.data.datasets[i].data = times.map(t => pm[t] == null ? null : pm[t] * 4);
+      chart15.data.datasets[i].backgroundColor = (i===0 ? C.off : C.ym) + '33';
+    });
+    const lkMap = Object.fromEntries(lk.points.map(p => [p.time, p]));
+    chart15.$bands = lk.tariff === 'tou2' ? times.map(t => lkMap[t] ? bandsOf([lkMap[t]], false)[0] : null) : null;
+    chart15.options.scales.y.title.text = 'kW (15 分鐘平均功率)';
+  }
+  chart15.update();
+
+  // KPI: 從 /api/daily 拿當日電費 (累進要整期累計才算得準)
+  const daily = await Promise.all(METERS.map(m => api(`/api/daily?meter=${encodeURIComponent(m)}&days=400`)));
+  const kpi = q('kpi'); kpi.innerHTML = '';
+  r.meters.forEach((m, i) => {
+    const day = daily[i].days.find(x => x.date === date);
+    const kwh15 = m.points.map(p => p.power).filter(v => v != null);
+    const total = kwh15.reduce((a,b) => a+b, 0);
+    const hourly = toHourly(m.points).map(h => h.v).filter(v => v != null);
+    const peakHour = hourly.length ? Math.max(...hourly) : 0;
+    const peakKw = kwh15.length ? Math.max(...kwh15) * 4 : 0;
+    const split = m.tariff === 'tou2' && day
+      ? `<span style="font-size:12px;color:var(--text2);margin-left:6px">峰 ${fmt(day.kwh_peak,1)} / 離 ${fmt(day.kwh_off,1)}</span>` : '';
+    kpi.insertAdjacentHTML('beforeend', `
+      <div><div class="label">${m.name} 當日用電</div>
+           <div class="value" style="color:${i===0?C.off:C.ym}">${fmt(total)}<span class="unit">kWh</span>${split}</div></div>
+      <div><div class="label">${m.name} 當日電費 ・ 尖峰小時 ・ 瞬時</div>
+           <div class="value">${day ? 'NT$ ' + fmt(day.cost,0) : '-'}
+             <span style="font-size:12px;color:var(--text2);margin-left:6px">${fmt(peakHour)} kWh/h ・ ${fmt(peakKw)} kW</span></div></div>`);
+  });
+}
+
+// ---------- 尖峰充電警示 ----------
+let TH = 2.5;
+async function loadAlerts() {
+  const days = q('alertDays').value;
+  const th = q('thInput').value || TH;
+  const r = await api(`/api/peak_alerts?days=${days}&threshold=${th}`);
+  const s = r.summary;
+  q('alertNote').innerHTML = `計費尖峰時段 (國定假日算離峰) 每小時用電 ≥ <b>${r.threshold}</b> kWh/h 視為警示，同一天連續的小時合併為一筆。
+    資料從 ${r.since} 起 (更早的資料台電時段規則不同，會誤報)。點一列可看當天每小時圖。
+    ${r.settings.peak_alert_notify ? `新警示會發 Discord (門檻 ${r.settings.peak_alert_kwh})` : 'Discord 通知關閉'}`;
+  q('alertKpi').innerHTML = `
+    <div><div class="label">警示次數</div><div class="value warn">${s.count}<span class="unit">次 / ${s.days} 天</span></div></div>
+    <div><div class="label">尖峰時段用電</div><div class="value">${fmt(s.kwh,1)}<span class="unit">kWh</span></div></div>
+    <div><div class="label">若改離峰約可省</div><div class="value">NT$ ${money(s.extra_cost)}</div></div>
+    <div><div class="label">最近一次</div><div class="value" style="font-size:15px">${r.events[0] ? r.events[0].date + ' (' + r.events[0].weekday + ') ' + String(r.events[0].start_hour).padStart(2,'0') + ':00' : '—'}</div></div>`;
+  const rows = r.events.slice(0, 300).map(e => `
+    <tr data-date="${e.date}">
+      <td>${e.date} (${e.weekday})</td>
+      <td>${String(e.start_hour).padStart(2,'0')}:00 – ${String(e.end_hour).padStart(2,'0')}:00</td>
+      <td class="num">${e.hours}</td><td class="num">${fmt(e.kwh,1)}</td>
+      <td class="num warn">${fmt(e.max_kwh_h,1)}</td><td class="num">${money(e.extra_cost)}</td></tr>`).join('');
+  q('alertTbl').innerHTML = `<thead><tr><th>日期</th><th>尖峰時段</th><th class="num">小時數</th>
+    <th class="num">尖峰度數</th><th class="num">最高 kWh/h</th><th class="num">若改離峰可省 (元)</th></tr></thead>
+    <tbody>${rows || '<tr><td class="muted" colspan="6">這個門檻與範圍內沒有警示</td></tr>'}</tbody>`;
+}
+async function loadSettings() {
+  const st = await api('/api/settings');
+  TH = st.peak_alert_kwh;
+  q('thInput').value = TH;
+}
+q('thInput').addEventListener('change', () => { TH = Number(q('thInput').value) || TH; loadAlerts(); load15(); q('thSaved').textContent = '(預覽中，尚未儲存)'; });
+q('alertDays').addEventListener('change', loadAlerts);
+q('thSave').addEventListener('click', async () => {
+  const r = await fetch('/api/settings', {method:'POST', headers:{'Content-Type':'application/json'},
+                                           body: JSON.stringify({peak_alert_kwh: Number(q('thInput').value)})});
+  const j = await r.json();
+  if (j.error) { q('thSaved').innerHTML = `<span class="bad">${j.error}</span>`; return; }
+  TH = j.peak_alert_kwh; q('thSaved').textContent = `✓ 已儲存 ${TH} kWh/h (Discord 通知同步使用)`;
+  loadAlerts(); load15();
+});
+q('alertTbl').addEventListener('click', (ev) => {
+  const tr = ev.target.closest('tr[data-date]'); if (!tr) return;
+  q('dateSel').value = tr.dataset.date; q('aggSel').value = 'hour';
+  load15(); q('chart15').scrollIntoView({behavior:'smooth', block:'center'});
+});
+
+// ---------- 帳單核對 ----------
+let BILLS = {};
+function diffCls(d, base) {
+  const p = Math.abs(d) / (base || 1);
+  return p < 0.005 ? 'diff-ok' : p < 0.03 ? 'diff-warn' : 'diff-bad';
+}
+function renderBills() {
+  const name = q('billMeter').value;
+  const rows = BILLS[name] || [];
+  const tou = rows[0]?.tariff === 'tou2';
+  const head = `<tr><th>期別</th><th>計費期間</th>
+    <th class="num">帳單度數</th>${tou ? '<th class="num">尖峰 / 離峰</th>' : ''}
+    <th class="num">帳單流動電費</th><th class="num">費率重算</th>
+    <th class="num">AMI 度數</th>${tou ? '<th class="num">AMI 尖 / 離</th>' : ''}
+    <th class="num">AMI 估算</th><th class="num">AMI 覆蓋</th>
+    <th class="num">基本</th><th class="num">公設</th><th class="num">獎勵/優惠</th><th class="num">應繳總額</th></tr>`;
+  const body = rows.map(b => {
+    const a = b.ami;
+    const per = `${b.period.slice(0,3)}/${b.period.slice(3)}`;
+    const rd = b.rate_fee - b.energy_fee;
+    const ad = a ? a.energy_fee - b.energy_fee : null;
+    const cov = a ? a.coverage : 0;
+    return `<tr>
+      <td>${per}</td><td class="muted">${b.start} ~ ${b.end}</td>
+      <td class="num">${fmt(b.kwh_total,0)}</td>
+      ${tou ? `<td class="num">${fmt(b.kwh_peak,0)} / ${fmt(b.kwh_off,0)}</td>` : ''}
+      <td class="num">${fmt(b.energy_fee,1)}</td>
+      <td class="num ${diffCls(rd, b.energy_fee)}">${fmt(b.rate_fee,1)} <span class="muted">(${rd>=0?'+':''}${fmt(rd,1)})</span></td>
+      <td class="num">${a ? fmt(a.kwh_total,1) : '-'}</td>
+      ${tou ? `<td class="num">${a ? fmt(a.kwh_peak,1)+' / '+fmt(a.kwh_off,1) : '-'}</td>` : ''}
+      <td class="num ${a && cov >= 0.99 ? diffCls(ad, b.energy_fee) : 'muted'}">${a ? fmt(a.energy_fee,1) + ` <span class="muted">(${ad>=0?'+':''}${fmt(ad,1)})</span>` : '-'}</td>
+      <td class="num ${cov >= 0.99 ? '' : 'diff-warn'}">${a ? (cov*100).toFixed(0)+'%' : '-'}</td>
+      <td class="num">${b.basic_fee ? money(b.basic_fee) : '-'}</td>
+      <td class="num">${money(b.public_fee)}</td>
+      <td class="num">${[b.reward, b.ebill_disc].filter(x => x).map(money).join(' ')}</td>
+      <td class="num"><b>${money(b.total)}</b></td></tr>`;
+  }).join('');
+  q('billTbl').innerHTML = `<thead>${head}</thead><tbody>${body || '<tr><td class="muted">沒有帳單 (執行 bills.py 匯入)</td></tr>'}</tbody>`;
+}
+async function loadBills() {
+  BILLS = await api('/api/bills');
+  if (!q('billMeter').options.length) {
+    q('billMeter').innerHTML = Object.keys(BILLS).map(n => `<option>${n}</option>`).join('');
+  }
+  renderBills();
+}
+
+// ---------- 同步狀態 ----------
+async function loadStatus() {
+  const s = await api('/api/status');
+  const st = s.state;
+  const last = s.sync_log[0];
+  let line = '尚未同步';
+  if (last) {
+    const when = (last.finished || last.started || '').replace('T', ' ');
+    line = last.ok
+      ? `上次同步 ✓ ${when}`
+      : `<span class="bad">上次同步失敗 ${when}${(last.note || '').startsWith('AUTH') ? ' · 需要執行 login.py' : ''}</span>`;
+  }
+  q('syncStatus').innerHTML = line + (st.running ? ' · <b>同步中…</b>' : '');
+  q('syncLog').querySelector('tbody').innerHTML = s.sync_log.map(l => `
+    <tr><td>${l.started?.replace('T',' ') ?? ''}</td><td>${l.finished?.replace('T',' ') ?? ''}</td>
+        <td class="${l.ok ? 'ok' : 'bad'}">${l.ok ? 'OK' : 'FAIL'}</td>
+        <td style="font-size:12px;color:var(--text2)">${l.note ?? ''}</td></tr>`).join('');
+  q('rangeTbl').querySelector('tbody').innerHTML = s.ranges.map(r => `
+    <tr><td>${r.name} (${r.cust_no})</td><td>${r.first_date ?? '-'}</td>
+        <td>${r.last_date ?? '-'}</td><td>${r.days ?? 0}</td></tr>`).join('');
+}
+
+// ---------- 台電 session ----------
+async function loadSession() {
+  const s = await api('/api/session');
+  if (!s.has_session) { q('sessState').innerHTML = '<span class="bad">尚無 session，請貼上 SESSION 或在 Mac 執行 login.py</span>'; return; }
+  const t = new Date(s.saved_at), mins = Math.round((Date.now() - t) / 60000);
+  const ok = mins <= 15;   // keeper 每 10 分鐘續命成功就會更新 saved_at
+  q('sessState').innerHTML = `最後確認有效：${s.saved_at.replace('T',' ')} (${mins} 分鐘前) ・ ` +
+    (ok ? '<span class="ok">● 正常 (keeper 每 10 分鐘續命)</span>'
+        : '<span class="bad">● 超過 15 分鐘沒續命成功，可能已失效，請貼新的 SESSION</span>');
+}
+q('sessSave').addEventListener('click', async () => {
+  const v = q('sessInput').value.trim(); if (!v) return;
+  q('sessSave').disabled = true; q('sessMsg').textContent = '向台電驗證中…';
+  try {
+    const r = await fetch('/api/session', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({session: v})});
+    const j = await r.json();
+    q('sessMsg').innerHTML = j.ok ? `<span class="ok">✓ 已更新，找到 ${j.tokens} 個電號，keeper 會自動接手</span>` : `<span class="bad">✗ ${j.error}</span>`;
+    if (j.ok) q('sessInput').value = '';
+    loadSession();
+  } finally { q('sessSave').disabled = false; }
+});
+
+// ---------- 主題 (日間 / 夜色) ----------
+function recolorChart(ch) {
+  if (!ch) return;
+  const o = ch.options;
+  Object.values(o.scales || {}).forEach(sc => {
+    if (sc.ticks) sc.ticks.color = T.tick;
+    if (sc.grid) sc.grid.color = T.grid;
+    if (sc.title) sc.title.color = T.tick;
+  });
+  if (o.plugins?.legend?.labels) o.plugins.legend.labels.color = T.legend;
+  ch.data.datasets.forEach(ds => { if (ds.isThreshold) ds.borderColor = ds.backgroundColor = T.threshold; });
+  ch.update('none');
+}
+function setTheme(name) {
+  document.documentElement.dataset.theme = name;
+  localStorage.setItem('theme', name);
+  T = THEMES[name] || THEMES.dark; C.grid = T.grid; C.tick = T.tick;
+  q('themeSel').value = name;
+  recolorChart(chartDaily); recolorChart(chart15);
+}
+q('themeSel').value = document.documentElement.dataset.theme;
+q('themeSel').addEventListener('change', e => setTheme(e.target.value));
+
+async function reloadAll() {
+  await loadSettings();
+  await Promise.all([loadCycle(), loadDaily(), load15(), loadAlerts(), loadBills(), loadStatus(), loadSession()]);
+}
+
+q('daysSel').addEventListener('change', loadDaily);
+q('unitSel').addEventListener('change', loadDaily);
+q('dateSel').addEventListener('change', load15);
+q('aggSel').addEventListener('change', load15);
+q('billMeter').addEventListener('change', renderBills);
+q('syncBtn').addEventListener('click', async () => {
+  q('syncBtn').disabled = true; q('syncBtn').textContent = '同步中…';
+  try { await fetch('/api/sync', {method:'POST'}); await reloadAll(); }
+  finally { q('syncBtn').disabled = false; q('syncBtn').textContent = '立即同步'; }
+});
+
+const d = new Date(); d.setDate(d.getDate() - 1);
+q('dateSel').value = d.toISOString().slice(0, 10);
+
+makeDaily();
+reloadAll();
+setInterval(loadStatus, 30000);
+setInterval(loadSession, 60000);
+</script>
+</body>
+</html>
