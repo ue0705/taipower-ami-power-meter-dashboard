@@ -15,5 +15,11 @@ ssh "$NAS_SSH" "mkdir -p $NAS_DIR/data && chmod 700 $NAS_DIR/data"
 COPYFILE_DISABLE=1 tar --no-xattrs -czf - $FILES | ssh "$NAS_SSH" "cd $NAS_DIR && tar xzf - --no-same-owner"
 
 echo "→ 重建映像檔並重啟 (build $BUILD_TIME)"
-ssh "$NAS_SSH" "cd $NAS_DIR && BUILD_TIME=$BUILD_TIME $NAS_DOCKER compose up -d --build --remove-orphans && $NAS_DOCKER compose ps"
+# 先記下舊映像檔 ID; 重建後它會變成 <none>, 容器換新後就刪掉它, 不在 NAS 上累積舊映像檔
+# 只刪這個專案自己的舊映像檔, 不用 docker image prune (會連其他專案的一起刪)
+ssh "$NAS_SSH" "cd $NAS_DIR && OLD=\$($NAS_DOCKER images -q ami-dashboard:latest) \
+  && BUILD_TIME=$BUILD_TIME $NAS_DOCKER compose up -d --build --remove-orphans \
+  && NEW=\$($NAS_DOCKER images -q ami-dashboard:latest) \
+  && if [ -n \"\$OLD\" ] && [ \"\$OLD\" != \"\$NEW\" ]; then echo \"→ 刪除舊映像檔 \$OLD\"; $NAS_DOCKER image rm \$OLD || true; fi \
+  && $NAS_DOCKER compose ps"
 echo "✓ 完成: $NAS_URL"

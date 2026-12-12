@@ -1,10 +1,6 @@
 # 在 NAS 上: docker compose up -d --build   (或在 Mac 執行 ./deploy.sh)
 x-common: &common
-  build:
-    context: .
-    args:
-      BUILD_TIME: ${BUILD_TIME:-}     # deploy.sh 會設定
-  image: ami-dashboard:latest
+  image: ami-dashboard:latest         # 兩個容器共用同一個映像檔, 只由 ami-web build 一次
   restart: unless-stopped             # NAS 重開機後自動啟動
   env_file: .env                      # AMI_METERS、DISCORD_WEBHOOK_URL、DASHBOARD_URL (台電帳密不放 NAS)
   environment:
@@ -25,6 +21,10 @@ services:
   ami-web:
     <<: *common
     container_name: ami-web
+    build:
+      context: .
+      args:
+        BUILD_TIME: ${BUILD_TIME:-}   # deploy.sh 會設定
     command: ["python", "app.py", "--no-sync"]
     ports:
       - "8789:8789"                   # 儀表板: http://<NAS_IP>:8789/
@@ -37,4 +37,5 @@ services:
   ami-keeper:
     <<: *common
     container_name: ami-keeper
+    pull_policy: never                # 用 ami-web build 出來的本地映像檔, 不從網路拉
     command: ["python", "keeper.py"]  # 每 10 分鐘續命、每小時同步、帳單、尖峰警示

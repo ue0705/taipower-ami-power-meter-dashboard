@@ -123,7 +123,7 @@
 | **正式（NAS）** | QNAP NAS，SSH 金鑰登入。主機、資料夾、docker 路徑都在 `deploy.env`（`NAS_SSH`、`NAS_DIR`、`NAS_DOCKER`、`NAS_URL`）；QNAP 的 docker 不在 PATH 裡，要用完整路徑 |
 | 容器 | `ami-web`（`app.py --no-sync`，port 8789，有 healthcheck）、`ami-keeper`（`keeper.py`）；兩個都是 `restart: unless-stopped`、`TZ=Asia/Taipei`、`dns: 1.1.1.1 / 8.8.8.8`，log 用 json-file，5 MB × 3 |
 | Volume | `./data` → `/app/data`（`ami.db`、`state.json`、`settings.json`）；NAS 的 `.env` 放 `AMI_METERS`、`DISCORD_WEBHOOK_URL`、`DASHBOARD_URL`（沒有台電帳密） |
-| 部署 | 在 Mac 執行 `./deploy.sh`：讀 `deploy.env`，用 tar 經 ssh 複製程式（不含 data），再 `docker compose up -d --build` |
+| 部署 | 在 Mac 執行 `./deploy.sh`：讀 `deploy.env`，用 tar 經 ssh 複製程式（不含 data），再 `docker compose up -d --build`；映像檔只由 `ami-web` build 一次，部署完會刪掉被取代的舊映像檔，NAS 上不會累積 `<none>` 映像檔。**不要**用 `docker image prune`，會連其他專案的映像檔一起刪掉 |
 | **開發（Mac）** | `/usr/bin/python3` 3.9；`requirements.txt`（含 playwright、browser-cookie3、pypdf）；Mac 上的 `ami.db` 停在 2026-12-12 切換時的狀態 |
 | 同一台 NAS 上的其他專案 | 例如 gas-meter（瓦斯）：**不要動**其他專案的容器 |
 
