@@ -1,6 +1,8 @@
 """
 常駐同步 daemon (不開瀏覽器, 只用 state.json 的 cookie):
   - 每 --interval 分鐘打一次台電, 讓 session 不會因閒置被踢
+  - 逾時或網路錯誤時不等下一輪: 1～2 分鐘後就重試續命, 直到成功
+    (從 log 看, 最後一次成功請求後約 30 分鐘就會收到 401; 連續兩次逾時就會掉線)
   - 每 --sync-minutes 分鐘做一次完整同步進 ami.db
   - 帳單: 依最新帳單的「下次抄表日」推算出帳日, 到期後才去抓 (每 12 小時一次直到抓到),
     平常完全不碰帳單頁; 抓到新帳單發 macOS 通知
@@ -30,6 +32,10 @@ import fetch_ami
 import storage
 
 RENOTIFY_SECONDS = 3 * 3600
+# 逾時/網路錯誤後的重試間隔 (秒), 用完就一直用最後一個; 一次成功就回到正常的 --interval
+RETRY_DELAYS = (60, 90, 120)
+# 距上次成功超過這麼久就不再密集重試 (session 多半已經失效, 下一次會收到 401)
+RETRY_WINDOW_SECONDS = 40 * 60
 BILL_RETRY_SECONDS = 12 * 3600
 _last_bill_check = 0.0
 
@@ -118,12 +124,15 @@ def check_bills(sess) -> str:
     return "帳單: 新匯入 " + ", ".join(lines)
 
 
-def tick(args, do_sync: bool) -> tuple[bool, str]:
-    """回傳 (session 有效?, 說明)。"""
+def tick(args, do_sync: bool) -> tuple[bool, str, bool]:
+    """回傳 (session 有效?, 說明, 這次有沒有成功打到台電)。
+
+    第三個值是 False (逾時、網路錯誤、sync 失敗) 時, 台電那邊的閒置計時沒有被重設, 要盡快重試。
+    """
     loaded_fp = _session_fingerprint()[0]
     sess = fetch_ami.load_state_session()
     if sess is None:
-        return False, "沒有 state.json, 請先執行 python3 login.py"
+        return False, "沒有 state.json, 請先執行 python3 login.py", False
     try:
         if do_sync:
             sync_args = SimpleNamespace(
@@ -131,21 +140,23 @@ def tick(args, do_sync: bool) -> tuple[bool, str]:
                 months=args.months, years=args.years, quiet=True)
             ok, note = fetch_ami.sync_once(sync_args, sess=sess)
             if not ok and note.startswith("AUTH"):
-                return False, note
+                return False, note, False
+            touched = ok
             msg = f"sync {'✓' if ok else '✗'} {note}"
             msg += " | " + check_bills(sess)
             msg += " | " + check_peak_alerts()
         else:
             fetch_ami.check_login(sess)
+            touched = True
             msg = "keepalive ✓"
     except fetch_ami.AuthError as e:
-        return False, str(e)
+        return False, str(e), False
     except requests.RequestException as e:
-        return True, f"網路錯誤, 下次再試: {e}"
+        return True, f"網路錯誤: {e}", False
     # tick 期間若有人從 dashboard / login.py 換了新 session, 就別用舊的蓋回去
     if _session_fingerprint()[0] == loaded_fp:
         fetch_ami.save_state_session(sess)
-    return True, msg
+    return True, msg, touched
 
 
 def main() -> None:
@@ -160,7 +171,7 @@ def main() -> None:
     args = ap.parse_args()
 
     if args.once:
-        alive, msg = tick(args, do_sync=True)
+        alive, msg, _ = tick(args, do_sync=True)
         print(msg)
         sys.exit(0 if alive else 1)
 
@@ -168,18 +179,37 @@ def main() -> None:
     print(f"keeper 啟動: 每 {args.interval} 分鐘續命, 每 {sync_every * args.interval} 分鐘同步")
 
     n = 0
+    retry = 0                            # 目前是第幾次重試 (0 = 正常排程)
+    last_ok = time.time()                # 最後一次成功打到台電的時間
     last_notified = 0.0
     seen_fp, login_at, was_alive = None, None, False
     while True:
         fp, saved_at = _session_fingerprint()
         if fp and fp != seen_fp:          # 新的 session (login.py 剛存的): 記下登入時間
             seen_fp, login_at = fp, saved_at
-        alive, msg = tick(args, do_sync=(n % sync_every == 0))
+            last_ok = time.time()         # 存檔前剛驗證過, 閒置計時從現在算
+        if retry:                         # 重試只續命 (打總覽頁), 不做完整同步, 也不推進同步排程
+            alive, msg, touched = tick(args, do_sync=False)
+            msg = f"重試 {retry}: {msg}"
+        else:
+            alive, msg, touched = tick(args, do_sync=(n % sync_every == 0))
+        if touched:
+            last_ok = time.time()
+        wait = args.interval * 60
+        idle = time.time() - last_ok
+        if alive and not touched and idle < RETRY_WINDOW_SECONDS:
+            wait = RETRY_DELAYS[min(retry, len(RETRY_DELAYS) - 1)]
+            msg += (f" → {wait} 秒後重試 "
+                    f"(上次成功 {datetime.fromtimestamp(last_ok):%H:%M}, 已 {idle / 60:.0f} 分鐘)")
+            was_retry, retry = bool(retry), retry + 1
+        else:
+            was_retry, retry = bool(retry), 0
         print(f"[{datetime.now():%m-%d %H:%M:%S}] {msg}", flush=True)
         if alive:
             last_notified = 0.0
             was_alive = True
-            n += 1
+            if not was_retry:
+                n += 1
         else:
             # 失效期間 n 不前進: 重新登入後的第一個 tick 就是完整同步
             n = 0
@@ -187,7 +217,8 @@ def main() -> None:
             if was_alive and login_at:
                 mins = (datetime.now() - datetime.fromisoformat(login_at)).total_seconds() / 60
                 life = f"這個 session 從 {login_at[11:16]} 登入, 撐了約 {mins:.0f} 分鐘。"
-                print(f"   session 壽命: {life}", flush=True)
+                print(f"   session 壽命: {life} 最後一次成功請求在 "
+                      f"{datetime.fromtimestamp(last_ok):%H:%M}, 距今約 {idle / 60:.0f} 分鐘。", flush=True)
                 was_alive = False
             if time.time() - last_notified > RENOTIFY_SECONDS:
                 notify("AMI keeper: 需要重新登入",
@@ -196,7 +227,7 @@ def main() -> None:
                        f"方法 2: 在這台 Mac 執行 python3 login.py")
                 last_notified = time.time()
         try:
-            time.sleep(args.interval * 60)
+            time.sleep(wait)
         except KeyboardInterrupt:
             print("\nbye")
             return
