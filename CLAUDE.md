@@ -108,7 +108,8 @@
 1. 從 `state.json` 讀 session。
 2. 每第 6 次 tick 做完整同步：`_harvest` → `check_bills` → `check_peak_alerts`；其他次只打總覽頁續命。
 3. 成功時，如果檔案裡的 SESSION 沒有被別人換掉，才把 cookie 寫回 `state.json`，同時更新 `saved_at`。
-4. 失敗（AUTH）時發 Discord「需要重新登入」，最多 3 小時發一次，訊息會附上 session 撐了多久；之後持續重試，一偵測到新的 session 就恢復。
+4. 逾時或網路錯誤（含 sync 失敗）時不等下一輪：60、90、120 秒後重試續命（之後每 120 秒），一成功就回到每 10 分鐘；距上次成功超過 40 分鐘就不再密集重試。重試的 log 開頭是「重試 N:」。總覽頁讀取逾時是 60 秒（`fetch_ami.OVERVIEW_TIMEOUT`）。
+5. 失敗（AUTH）時發 Discord「需要重新登入」，最多 3 小時發一次，訊息會附上 session 撐了多久（log 另外印出最後一次成功請求距今幾分鐘）；之後持續重試，一偵測到新的 session 就恢復。
 
 **重新登入（從 dashboard）**：`POST /api/session` → `adopt_session_value()` 用這個值打總覽頁，找得到電號才寫入 `state.json` → keeper 下一次 tick 自動接手。
 
@@ -169,7 +170,7 @@
 ## 11. 風險與技術債（Risks and Technical Debt）
 
 - 台電改版網站或 API 格式 → 同步會失敗（sync_log 會出現 FAIL），需要改 `fetch_ami.py`、`ebill.py`。
-- session 有沒有絕對壽命還不知道；keeper 失效時會記錄 session 撐了多久，可以用來判斷。
+- session 有沒有絕對壽命還不知道；keeper 失效時會記錄 session 撐了多久，可以用來判斷。從 2026-12 的 log 看，最後一次成功請求後約 30 分鐘沒打到台電就會 401（推測是閒置逾時，未證實），所以逾時後要快速重試。
 - 國定假日表要每年維護（`tariff._LUNAR` 目前到 2028 年）；2026 年端午還有疑問。
 - 累進電價的高級距費率還沒驗證。
 - dashboard 沒有登入驗證（只在區網用）；SESSION 欄任何人都能寫入，但讀不到內容，無效的值也會被拒絕。

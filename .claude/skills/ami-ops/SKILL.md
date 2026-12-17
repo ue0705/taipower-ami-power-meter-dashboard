@@ -53,6 +53,7 @@ source deploy.env && curl -s "${NAS_URL}api/session"
 正常情況下：
 
 - keeper 每 10 分鐘出現一行 `keepalive ✓`，每 60 分鐘出現一行 `sync ✓ tokens=2 ...`。
+- 台電逾時時會出現 `網路錯誤: ... → 60 秒後重試`，接著是 `重試 N:` 開頭的行；之後出現 `重試 N: keepalive ✓` 就表示接回來了，不必處理。
 - `/api/session` 回傳的 `saved_at` 距離現在不超過 15 分鐘。
 
 要在容器裡查資料庫：

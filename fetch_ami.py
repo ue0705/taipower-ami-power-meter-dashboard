@@ -41,6 +41,11 @@ HEADERS = {
 }
 
 
+# 總覽頁 (約 75 KB) 常要 15～30 秒才回, 讀取逾時 30 秒會把慢但成功的回應切掉。
+# (連線逾時, 讀取逾時) 秒; 續命、找電號、dashboard 貼 SESSION 都用這個
+OVERVIEW_TIMEOUT = (10, 60)
+
+
 class AuthError(RuntimeError):
     """台電 session 失效, 需要重新 login.py。"""
 
@@ -155,7 +160,7 @@ def mk_session_auto() -> tuple[requests.Session, bool]:
 
 def check_login(sess: requests.Session) -> str:
     """確認 session 有效, 回傳 overview HTML; 無效丟 AuthError。"""
-    r = sess.get(BASE + OVERVIEW_PATH, timeout=30)
+    r = sess.get(BASE + OVERVIEW_PATH, timeout=OVERVIEW_TIMEOUT)
     if r.status_code != 200 or "/ebpps2/login" in r.url:
         raise AuthError(f"session 失效 (HTTP {r.status_code}) — 請執行 python3 login.py")
     return r.text
