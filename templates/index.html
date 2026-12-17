@@ -436,6 +436,7 @@
 const fmt = (n, d=2) => n == null ? '-' : Number(n).toLocaleString('en-US', {minimumFractionDigits:d, maximumFractionDigits:d});
 const money = (n) => n == null ? '-' : Math.round(n).toLocaleString('en-US');
 const q = (id) => document.getElementById(id);
+const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const api = async (p) => (await fetch(p)).json();
 
 const METERS = {{ meters|tojson }};
@@ -693,7 +694,7 @@ function build15(type) {
 }
 
 async function load15() {
-  const date = q('dateSel').value || new Date().toISOString().slice(0,10);
+  const date = q('dateSel').value || localDate();
   const agg  = q('aggSel').value;
   const r = await api(`/api/compare?date=${date}`);
   const type = agg === 'hour' ? 'bar' : 'line';
@@ -1034,8 +1035,8 @@ q('syncBtn').addEventListener('click', async () => {
   finally { q('syncBtn').disabled = false; q('syncBtn').textContent = '立即同步'; }
 });
 
-const d = new Date(); d.setDate(d.getDate() - 1);
-q('dateSel').value = d.toISOString().slice(0, 10);
+// 單日圖預設今天 (本地時間; toISOString 是 UTC, 台灣 00:00–08:00 會差一天)
+q('dateSel').value = localDate();
 
 // 手機版表格上下堆疊: 依表頭替每格補上 data-label (表格內容重畫時自動補)
 function labelize(t) {
