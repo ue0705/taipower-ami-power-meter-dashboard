@@ -51,6 +51,18 @@ CREATE TABLE IF NOT EXISTS readings_year (
     PRIMARY KEY (cust_no, yyy, unit)
 );
 
+CREATE TABLE IF NOT EXISTS plug_readings (   -- Tapo 智慧插座 (tapo_logger.py 每 30 秒一筆)
+    name       TEXT NOT NULL,    -- 插座名稱
+    ts         TEXT NOT NULL,    -- ISO datetime (台灣時間)
+    is_on      INTEGER,
+    power_w    REAL,
+    voltage_v  REAL,
+    current_a  REAL,
+    today_kwh  REAL,             -- 插座自己算的今日累計
+    month_kwh  REAL,             -- 插座自己算的本月累計
+    PRIMARY KEY (name, ts)
+);
+
 CREATE TABLE IF NOT EXISTS sync_log (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
     started   TEXT NOT NULL,     -- ISO datetime
@@ -135,4 +147,13 @@ def log_sync(con: sqlite3.Connection, started: str, finished: str, ok: bool, not
     con.execute(
         "INSERT INTO sync_log (started, finished, ok, note) VALUES (?,?,?,?)",
         (started, finished, 1 if ok else 0, note),
+    )
+
+
+def insert_plug(con: sqlite3.Connection, r: dict) -> None:
+    con.execute(
+        "INSERT OR REPLACE INTO plug_readings (name, ts, is_on, power_w, voltage_v, current_a, today_kwh, month_kwh)"
+        " VALUES (?,?,?,?,?,?,?,?)",
+        (r["name"], r["ts"], 1 if r["is_on"] else 0, r["power_w"], r["voltage_v"],
+         r["current_a"], r["today_kwh"], r["month_kwh"]),
     )

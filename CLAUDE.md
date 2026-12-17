@@ -99,6 +99,7 @@
 | `ebill.py` / `bills.py` | 帳單明細頁解析、`bills` 資料表、`due()` 判斷何時該抓帳單；`bills.py` 也能解析 PDF（`bill_text.py` 需要 pypdf，只在 Mac 上用） |
 | `alerts.py` | 尖峰充電事件（`events()`）、`settings.json`（門檻）、`alerts_sent` 資料表（避免重複通知） |
 | `meters.py` | 從 `.env` 的 `AMI_METERS` 讀電號、名稱、電價種類 |
+| `tapo.py` / `tapo_logger.py` | Tapo 智慧插座（P110M）：python-kasa 本地協定（KLAP）讀功率／電壓／電流、開關；`tapo_logger.py` 每 30 秒寫入 `plug_readings`。`/api/plug` GET 讀數與曲線、POST `{on}` 開關 |
 | `version.py` | `VERSION`、`build_time()`（容器裡由 `AMI_BUILD_TIME` 帶入） |
 | Mac 工具 | `login.py`（Playwright 加真的 Chrome）、`backfill.py`（`--meter`、`--gaps`）、`verify_bills.py`；`debug_login.py`、`explore.py`、`show_session.py` 是早期探索網站時用的 |
 
@@ -122,8 +123,8 @@
 | 環境 | 內容 |
 |---|---|
 | **正式（NAS）** | QNAP NAS，SSH 金鑰登入。主機、資料夾、docker 路徑都在 `deploy.env`（`NAS_SSH`、`NAS_DIR`、`NAS_DOCKER`、`NAS_URL`）；QNAP 的 docker 不在 PATH 裡，要用完整路徑 |
-| 容器 | `ami-web`（`app.py --no-sync`，port 8789，有 healthcheck）、`ami-keeper`（`keeper.py`）；兩個都是 `restart: unless-stopped`、`TZ=Asia/Taipei`、`dns: 1.1.1.1 / 8.8.8.8`，log 用 json-file，5 MB × 3 |
-| Volume | `./data` → `/app/data`（`ami.db`、`state.json`、`settings.json`）；NAS 的 `.env` 放 `AMI_METERS`、`DISCORD_WEBHOOK_URL`、`DASHBOARD_URL`（沒有台電帳密） |
+| 容器 | `ami-web`（`app.py --no-sync`，port 8789，有 healthcheck）、`ami-keeper`（`keeper.py`）、`ami-tapo`（`tapo_logger.py`，沒設 `TAPO_*` 就待命）；都是 `restart: unless-stopped`、`TZ=Asia/Taipei`、`dns: 1.1.1.1 / 8.8.8.8`，log 用 json-file，5 MB × 3 |
+| Volume | `./data` → `/app/data`（`ami.db`、`state.json`、`settings.json`）；NAS 的 `.env` 放 `AMI_METERS`、`DISCORD_WEBHOOK_URL`、`DASHBOARD_URL`、`TAPO_HOST`／`TAPO_USERNAME`／`TAPO_PASSWORD`（Tapo 帳密由使用者自己寫入；沒有台電帳密） |
 | 部署 | 在 Mac 執行 `./deploy.sh`：讀 `deploy.env`，用 tar 經 ssh 複製程式（不含 data），再 `docker compose up -d --build`；映像檔只由 `ami-web` build 一次，部署完會刪掉被取代的舊映像檔，NAS 上不會累積 `<none>` 映像檔。**不要**用 `docker image prune`，會連其他專案的映像檔一起刪掉 |
 | **開發（Mac）** | `/usr/bin/python3` 3.9；`requirements.txt`（含 playwright、browser-cookie3、pypdf）；Mac 上的 `ami.db` 停在 2026-12-12 切換時的狀態 |
 | 同一台 NAS 上的其他專案 | 例如 gas-meter（瓦斯）：**不要動**其他專案的容器 |
@@ -173,7 +174,9 @@
 - session 有沒有絕對壽命還不知道；keeper 失效時會記錄 session 撐了多久，可以用來判斷。從 2026-12 的 log 看，最後一次成功請求後約 30 分鐘沒打到台電就會 401（推測是閒置逾時，未證實），所以逾時後要快速重試。
 - 國定假日表要每年維護（`tariff._LUNAR` 目前到 2028 年）；2026 年端午還有疑問。
 - 累進電價的高級距費率還沒驗證。
-- dashboard 沒有登入驗證（只在區網用）；SESSION 欄任何人都能寫入，但讀不到內容，無效的值也會被拒絕。
+- dashboard 沒有登入驗證（只在區網用）；SESSION 欄任何人都能寫入，但讀不到內容，無效的值也會被拒絕。Tapo 插座的開關按鈕也是區網內任何人都能按。
+- Tapo 插座要開「第三方相容性」才能用 KLAP（新韌體預設的 TPAP 加密 python-kasa 0.13 不支援）；KLAP 走 HTTP、握手可被側錄後離線猜密碼，所以 Tapo 密碼要夠強。插座回傳資料含 Matter 配對碼，不可寫進 log 或資料庫。
+- `plug_readings` 每 30 秒一筆、不清舊資料（一年約 100 萬筆）。
 - Flask 用的是開發用伺服器；只在家用區網、使用量很小，目前可以接受。
 - NAS 的 SSH 只能在區網使用，不可以轉發到外網；SSH 私鑰建議設定密語。
 - 部分缺漏日台電本身就沒有資料：林口 2022-01-07、01-08、2026-05-04；陽明山 7 天。

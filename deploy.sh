@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 [ -f deploy.env ] || { echo "✗ 找不到 deploy.env, 請先 cp deploy.env.example deploy.env 並填入"; exit 1; }
 source deploy.env
 
-FILES="Dockerfile compose.yaml requirements-docker.txt version.py meters.py storage.py tariff.py fetch_ami.py bills.py ebill.py costs.py alerts.py keeper.py app.py templates"
+FILES="Dockerfile compose.yaml requirements-docker.txt version.py meters.py storage.py tariff.py fetch_ami.py bills.py ebill.py costs.py alerts.py keeper.py app.py tapo.py tapo_logger.py templates"
 BUILD_TIME=$(date '+%Y-%m-%dT%H:%M:%S')
 
 echo "→ 複製程式到 $NAS_SSH:$NAS_DIR"

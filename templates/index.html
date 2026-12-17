@@ -142,6 +142,10 @@
   code { background: var(--soft); border: 1px solid var(--rule); border-radius: 6px; padding: 1px 5px; font-size: 12px; }
 
   /* ---------- KPI / 本期估算 ---------- */
+  [hidden] { display: none !important; }
+  .pill { display: inline-flex; align-items: center; min-height: 32px; padding: 0 14px; border-radius: 22px;
+          font-weight: 700; font-size: 14px; background: var(--soft); border: 1px solid var(--rule); color: var(--mut); }
+  .pill.on { background: var(--off); border-color: var(--off); color: #fff; }
   .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
   .kpi > div { background: var(--soft); border: 1px solid var(--rule); border-radius: 14px; padding: 12px 16px; }
   .kpi .label { font-size: 12px; color: var(--mut); font-weight: 500; }
@@ -289,6 +293,7 @@
 
 <nav class="secnav" aria-label="區塊導覽">
   <a href="#sec-cycle">本期估算</a>
+  <a href="#sec-plug" id="navPlug" hidden>插座</a>
   <a href="#sec-daily">每日用電</a>
   <a href="#sec-day">單日對比</a>
   <a href="#alertCard">尖峰警示</a>
@@ -302,6 +307,21 @@
   <section class="card full" id="sec-cycle">
     <h2>本期電費估算 ・ 尚未出帳</h2>
     <div class="cycle" id="cycle"></div>
+  </section>
+
+  <section class="card full" id="sec-plug" hidden>
+    <h2 id="plugTitle">🔌 插座</h2>
+    <div class="row">
+      <span class="pill" id="plugState">-</span>
+      <button class="primary" id="plugBtn">-</button>
+      <label class="ctrl">範圍
+        <select id="plugHours"><option value="6">6 小時</option><option value="24" selected>24 小時</option>
+          <option value="168">7 天</option><option value="720">30 天</option></select>
+      </label>
+      <span class="legend" id="plugMsg"></span>
+    </div>
+    <div class="kpi" id="plugKpi"></div>
+    <canvas id="chartPlug" style="margin-top:14px;"></canvas>
   </section>
 
   <section class="card full" id="sec-daily">
@@ -438,7 +458,7 @@ const AXES = (ytitle) => ({
   y: { stacked:true, ticks:{color:C.tick}, grid:{color:C.grid}, title:{display:true, text:ytitle, color:C.tick} },
 });
 
-let chartDaily, chart15;
+let chartDaily, chart15, chartPlug;
 
 // ---------- 本期估算 ----------
 async function loadCycle() {
@@ -865,6 +885,64 @@ q('sessSave').addEventListener('click', async () => {
   } finally { q('sessSave').disabled = false; }
 });
 
+// ---------- Tapo 插座 ----------
+let plugOn = null;
+async function loadPlug() {
+  const r = await api(`/api/plug?hours=${q('plugHours').value}`);
+  q('sec-plug').hidden = q('navPlug').hidden = !r.enabled;
+  if (!r.enabled) return;
+  const L = r.latest;
+  if (!L) { q('plugMsg').textContent = '還沒有讀數 (ami-tapo 啟動後約 30 秒會有第一筆)'; return; }
+  plugOn = L.is_on;
+  q('plugTitle').textContent = `🔌 ${L.name}`;
+  q('plugState').textContent = L.is_on ? '開' : '關';
+  q('plugState').classList.toggle('on', L.is_on);
+  q('plugBtn').textContent = L.is_on ? '關掉' : '打開';
+  const stale = L.age_sec > 180;
+  q('plugMsg').innerHTML = `更新於 ${L.ts.slice(5,16).replace('T',' ')}` +
+    (stale ? ` ・ <span class="bad">已 ${Math.round(L.age_sec/60)} 分鐘沒有新讀數，插座可能離線</span>` : '');
+  const k = (label, v, unit, d) => `<div><div class="label">${label}</div><div class="value num">${fmt(v, d)}<span class="unit">${unit}</span></div></div>`;
+  q('plugKpi').innerHTML = k('功率', L.power_w, 'W', 1) + k('電壓', L.voltage_v, 'V', 1) +
+    k('電流', L.current_a, 'A', 3) + k('今日 / 本月', L.today_kwh, `kWh ・ 本月 ${fmt(L.month_kwh, 2)} kWh`, 3);
+  const long = r.bucket_sec >= 3600 / 2;
+  const lbl = r.series.map(p => long ? p.ts.slice(5,16).replace('T',' ') : p.ts.slice(11,16));
+  if (!chartPlug) {
+    chartPlug = new Chart(q('chartPlug'), {
+      type: 'line',
+      data: { labels: [], datasets: [
+        { label:'功率 (W)', data:[], borderColor:C.off, backgroundColor:C.off + '33', fill:true, tension:0.2, pointRadius:0, borderWidth:2, yAxisID:'y' },
+        { label:'電壓 (V)', data:[], borderColor:C.ym, backgroundColor:C.ym, tension:0.2, pointRadius:0, borderWidth:1.5, yAxisID:'y2' },
+      ] },
+      options: {
+        responsive:true, maintainAspectRatio:false, animation:false,
+        plugins:{ legend:{labels:{color:T.legend}}, tooltip:{mode:'index', intersect:false} },
+        interaction:{ mode:'index', intersect:false },
+        scales:{ x:{ticks:{color:C.tick, maxTicksLimit:12}, grid:{color:C.grid}},
+                 y:{beginAtZero:true, ticks:{color:C.tick}, grid:{color:C.grid}, title:{display:true, text:'W', color:C.tick}},
+                 y2:{position:'right', ticks:{color:C.tick}, grid:{display:false}, title:{display:true, text:'V', color:C.tick}} }
+      },
+    });
+  }
+  chartPlug.data.labels = lbl;
+  chartPlug.data.datasets[0].data = r.series.map(p => p.power_w);
+  chartPlug.data.datasets[1].data = r.series.map(p => p.voltage_v);
+  chartPlug.update('none');
+}
+q('plugHours').addEventListener('change', loadPlug);
+q('plugBtn').addEventListener('click', async () => {
+  if (plugOn == null) return;
+  const want = !plugOn;
+  if (!want && !confirm('確定要關掉插座？')) return;
+  q('plugBtn').disabled = true; q('plugMsg').textContent = want ? '打開中…' : '關掉中…';
+  try {
+    const r = await fetch('/api/plug', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({on: want})});
+    const j = await r.json();
+    if (!j.ok) q('plugMsg').innerHTML = `<span class="bad">✗ ${j.error}</span>`;
+    else await loadPlug();
+  } catch (e) { q('plugMsg').innerHTML = `<span class="bad">✗ ${e}</span>`; }
+  finally { q('plugBtn').disabled = false; }
+});
+
 // ---------- 主題 (日間 / 夜色) ----------
 function recolorChart(ch) {
   if (!ch) return;
@@ -892,16 +970,16 @@ function setTheme(name) {
   const prev = {...C};
   T = THEMES[name] || THEMES.dark; C.grid = T.grid; C.tick = T.tick; C.off = T.off; C.peak = T.peak; C.ym = T.ym;
   const map = {[prev.off]: C.off, [prev.peak]: C.peak, [prev.ym]: C.ym};
-  swapSeries(chartDaily, map); swapSeries(chart15, map);
+  swapSeries(chartDaily, map); swapSeries(chart15, map); swapSeries(chartPlug, map);
   q('themeSel').value = name;
-  recolorChart(chartDaily); recolorChart(chart15);
+  recolorChart(chartDaily); recolorChart(chart15); recolorChart(chartPlug);
 }
 q('themeSel').value = document.documentElement.dataset.theme;
 q('themeSel').addEventListener('change', e => setTheme(e.target.value));
 
 async function reloadAll() {
   await loadSettings();
-  await Promise.all([loadCycle(), loadDaily(), load15(), loadAlerts(), loadBills(), loadStatus(), loadSession()]);
+  await Promise.all([loadCycle(), loadDaily(), load15(), loadAlerts(), loadBills(), loadStatus(), loadSession(), loadPlug()]);
 }
 
 q('daysSel').addEventListener('change', loadDaily);
@@ -934,6 +1012,7 @@ makeDaily();
 reloadAll();
 setInterval(loadStatus, 30000);
 setInterval(loadSession, 60000);
+setInterval(() => { if (!document.hidden) loadPlug(); }, 30000);
 </script>
 </body>
 </html>

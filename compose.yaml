@@ -2,7 +2,7 @@
 x-common: &common
   image: ami-dashboard:latest         # 兩個容器共用同一個映像檔, 只由 ami-web build 一次
   restart: unless-stopped             # NAS 重開機後自動啟動
-  env_file: .env                      # AMI_METERS、DISCORD_WEBHOOK_URL、DASHBOARD_URL (台電帳密不放 NAS)
+  env_file: .env                      # AMI_METERS、DISCORD_WEBHOOK_URL、DASHBOARD_URL、TAPO_* (台電帳密不放 NAS)
   environment:
     TZ: Asia/Taipei
     AMI_DATA_DIR: /app/data
@@ -39,3 +39,9 @@ services:
     container_name: ami-keeper
     pull_policy: never                # 用 ami-web build 出來的本地映像檔, 不從網路拉
     command: ["python", "keeper.py"]  # 每 10 分鐘續命、每小時同步、帳單、尖峰警示
+
+  ami-tapo:
+    <<: *common
+    container_name: ami-tapo
+    pull_policy: never
+    command: ["python", "tapo_logger.py"]  # 每 30 秒讀 Tapo 插座 (沒設 TAPO_* 就待命)
