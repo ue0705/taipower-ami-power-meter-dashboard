@@ -386,7 +386,7 @@
     <div class="row">
       <label class="ctrl">電號 <select id="billMeter"></select></label>
       <label class="ctrl">顯示
-        <select id="billView"><option value="table">列表</option><option value="chart">圖表</option></select>
+        <select id="billView"><option value="chart">圖表</option><option value="table">列表</option></select>
       </label>
       <span class="legend">一列 (一點) = 一期帳單：林口 (二段式) 每月抄表、陽明山 (累進) 每兩個月抄表 ・
         「費率重算」= 帳單度數 × 反推費率；「AMI 估算」= 本機 15 分鐘資料 × 費率 (國定假日算離峰)</span>
@@ -1026,7 +1026,7 @@ q('unitSel').addEventListener('change', loadDaily);
 q('dateSel').addEventListener('change', load15);
 q('aggSel').addEventListener('change', load15);
 q('billMeter').addEventListener('change', renderBills);
-q('billView').value = localStorage.getItem('billView') || 'table';
+q('billView').value = localStorage.getItem('billView') || 'chart';
 q('billView').addEventListener('change', () => { localStorage.setItem('billView', q('billView').value); renderBills(); });
 q('syncBtn').addEventListener('click', async () => {
   q('syncBtn').disabled = true; q('syncBtn').textContent = '同步中…';
