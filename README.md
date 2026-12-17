@@ -42,9 +42,9 @@ dashboard 的「尖峰充電警示」用每小時用電量來判斷：在計費�
 | 07:00 | 3.93 | **尖峰** | ⚠️ 警示 |
 | 08:00 | 1.63 | 尖峰 | 低於門檻，不警示 |
 
-![2026/11/20 每小時用電：06:00、07:00 兩根紅柱落在尖峰時段，且超過黃色門檻虛線](docs/images/hourly-peak-charging.png)
+![2026/11/20 每小時用電：06:00、07:00 兩根紅柱落在尖峰時段（淡紅底），且超過門檻虛線](docs/images/hourly-peak-charging.png)
 
-近一年共抓到 **26 次、257 度**在尖峰時段用掉的電；如果改在離峰用，大約可以省下 **NT$780**。dashboard 上的「尖峰充電警示」卡片會列出每一次事件，門檻可以直接在網頁上改，點任一列就跳到當天的每小時圖：
+以門檻 2 kWh/h 來算，近一年共抓到 **36 次、300 度**在尖峰時段用掉的電；如果改在離峰用，大約可以省下 **NT$912**。dashboard 上的「尖峰充電警示」卡片會列出每一次事件，門檻可以直接在網頁上改，點任一列就跳到當天的每小時圖：
 
 ![尖峰充電警示卡片：門檻設定、近一年統計、每次事件的時段與可省金額](docs/images/peak-alerts.png)
 
@@ -70,7 +70,7 @@ dashboard 的「尖峰充電警示」用每小時用電量來判斷：在計費�
   - 單日每小時或每 15 分鐘：背景標出尖峰、離峰時段。
 - **日間／夜色主題**：預設夜色，每台裝置各自記住自己的選擇。
 
-  <img src="docs/images/daily-light.png" alt="日間主題的每日用電圖" width="720">
+  <img src="docs/images/daily-dark.png" alt="夜色主題的每日用電圖" width="720">
 
 - **Session 管理**：在任何一台電腦登入台電後，把 SESSION 貼到 dashboard 就能接手，不需要回到伺服器前操作。
 - **Discord 通知**：session 失效、新帳單、尖峰警示都會通知。
@@ -271,9 +271,9 @@ The *peak-charging alert* looks at hourly consumption. Any hour inside the bille
 | 07:00 | 3.93 | **peak** | ⚠️ alert |
 | 08:00 | 1.63 | peak | below threshold |
 
-![Hourly usage on 2026-11-20: the 06:00 and 07:00 bars are red (peak) and above the dashed threshold](docs/images/hourly-peak-charging.png)
+![Hourly usage on 2026-11-20: the 06:00 and 07:00 bars are red (peak, pale-red background) and above the dashed threshold](docs/images/hourly-peak-charging.png)
 
-Over the past year this found **26 events and 257 kWh** used at peak. Shifting that to off-peak would have saved about **NT$780**. The *peak-charging alert* card lists every event; the threshold can be changed in the page, and clicking a row opens that day's hourly chart:
+With a threshold of 2 kWh/h, the past year had **36 events and 300 kWh** used at peak. Shifting that to off-peak would have saved about **NT$912**. The *peak-charging alert* card lists every event; the threshold can be changed in the page, and clicking a row opens that day's hourly chart:
 
 ![Peak-charging alert card: threshold, yearly totals, and each event with its savings](docs/images/peak-alerts.png)
 
@@ -294,7 +294,7 @@ Over the past year this found **26 events and 257 kWh** used at peak. Shifting t
   - Single day, hourly or 15-minute: background shows the billed peak and off-peak periods.
 - **Light/dark theme**: dark by default, remembered per device.
 
-  <img src="docs/images/daily-light.png" alt="Daily chart in the light theme" width="720">
+  <img src="docs/images/daily-dark.png" alt="Daily chart in the dark (night) theme" width="720">
 
 - **Session handover**: log in to Taipower on any computer, then paste the SESSION cookie into the dashboard. No need to touch the server.
 - **Discord notifications**: session expiry, new bills and peak alerts.
