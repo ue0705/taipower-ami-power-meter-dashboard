@@ -8,7 +8,7 @@ from datetime import datetime
 import os
 from pathlib import Path
 
-VERSION = "1.0.28"
+VERSION = "1.0.29"
 
 ROOT = Path(__file__).resolve().parent
 

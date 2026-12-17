@@ -120,6 +120,8 @@
   .warn { color: var(--peak); font-weight: 700; }
   .diff-ok { color: var(--ok); } .diff-warn { color: var(--amber); } .diff-bad { color: var(--peak); font-weight: 700; }
   canvas { max-height: 320px; }
+  .chart-tall { position: relative; height: 380px; } .chart-tall canvas { max-height: none; }
+  @media (max-width: 640px) { .chart-tall { height: 300px; } }
 
   /* ---------- 表單元件: 藥丸形, 最小 44px ---------- */
   select, input[type=date], input[type=number], input[type=password], button {
@@ -383,10 +385,14 @@
     <h2>帳單資訊(含公用電費) ・ 台電帳單 vs 本機AMI計算</h2>
     <div class="row">
       <label class="ctrl">電號 <select id="billMeter"></select></label>
-      <span class="legend">一列 = 一期帳單：林口 (二段式) 每月抄表、陽明山 (累進) 每兩個月抄表 ・
+      <label class="ctrl">顯示
+        <select id="billView"><option value="table">列表</option><option value="chart">圖表</option></select>
+      </label>
+      <span class="legend">一列 (一點) = 一期帳單：林口 (二段式) 每月抄表、陽明山 (累進) 每兩個月抄表 ・
         「費率重算」= 帳單度數 × 反推費率；「AMI 估算」= 本機 15 分鐘資料 × 費率 (國定假日算離峰)</span>
     </div>
-    <div style="overflow-x:auto"><table id="billTbl"></table></div>
+    <div style="overflow-x:auto" id="billTblWrap"><table id="billTbl"></table></div>
+    <div id="billChartWrap" class="chart-tall" hidden><canvas id="chartBills"></canvas></div>
   </section>
 
   <section class="card full" id="sessCard">
@@ -444,12 +450,12 @@ const THEMES = {
            grid:'#22342a', tick:'#9bb2a5', legend:'#9bb2a5', weekBand:'rgba(231,240,234,0.035)', weekLine:'rgba(155,178,165,0.45)',
            weekLabel:'#9bb2a5', weekendBg:'#1b2c22', weekendText:'#5cc27f',
            holidayBg:'rgba(255,197,46,0.14)', holidayText:'#ffc52e',
-           peakBg:'#2e1f1b', offBg:'rgba(19,168,141,0.06)', peakText:'#ec5a3e', offText:'#13a88d', threshold:'#ffc52e' },
+           peakBg:'#2e1f1b', offBg:'rgba(19,168,141,0.06)', peakText:'#ec5a3e', offText:'#13a88d', threshold:'#ffc52e', ink:'#e7f0ea' },
   light: { off:'#008a74', peak:'#c8371e', ym:'#3c63c9',
            grid:'#e3ece2', tick:'#4b6255', legend:'#4b6255', weekBand:'rgba(16,38,28,0.03)', weekLine:'rgba(75,98,85,0.45)',
            weekLabel:'#4b6255', weekendBg:'#e8f1e5', weekendText:'#1d7a3c',
            holidayBg:'rgba(255,197,46,0.22)', holidayText:'#9a6a00',
-           peakBg:'#fbe9e5', offBg:'rgba(0,138,116,0.045)', peakText:'#c8371e', offText:'#008a74', threshold:'#b07800' },
+           peakBg:'#fbe9e5', offBg:'rgba(0,138,116,0.045)', peakText:'#c8371e', offText:'#008a74', threshold:'#b07800', ink:'#10261c' },
 };
 let T = THEMES[document.documentElement.dataset.theme] || THEMES.dark;
 C.grid = T.grid; C.tick = T.tick; C.off = T.off; C.peak = T.peak; C.ym = T.ym;
@@ -458,7 +464,7 @@ const AXES = (ytitle) => ({
   y: { stacked:true, ticks:{color:C.tick}, grid:{color:C.grid}, title:{display:true, text:ytitle, color:C.tick} },
 });
 
-let chartDaily, chart15, chartPlug;
+let chartDaily, chart15, chartPlug, chartBills;
 
 // ---------- 本期估算 ----------
 async function loadCycle() {
@@ -800,9 +806,41 @@ function diffCls(d, base) {
   const p = Math.abs(d) / (base || 1);
   return p < 0.005 ? 'diff-ok' : p < 0.03 ? 'diff-warn' : 'diff-bad';
 }
+// 圖表: 舊 → 新; 長條 = 帳單度數 (二段式分尖/離峰), 折線 = 應繳總額、帳單流動電費、AMI 估算
+function renderBillChart(rows, tou) {
+  const R = [...rows].reverse();
+  const labels = R.map(b => `${b.period.slice(0,3)}/${b.period.slice(3)}`);
+  const bar = (label, data, color) => ({ type:'bar', label, data, backgroundColor:color, borderColor:color,
+    borderRadius:5, stack:'kwh', yAxisID:'y', order:2 });
+  const line = (label, data, color, dash) => ({ type:'line', label, data, borderColor:color, backgroundColor:color,
+    borderWidth:2, borderDash:dash || [], pointRadius:3, tension:0.25, spanGaps:true, yAxisID:'y2', order:1 });
+  const ds = (tou ? [bar('尖峰度數', R.map(b => b.kwh_peak), C.peak), bar('離峰度數', R.map(b => b.kwh_off), C.off)]
+                  : [bar('帳單度數', R.map(b => b.kwh_total), C.ym)]).concat([
+    line('應繳總額', R.map(b => b.total), T.ink),
+    line('帳單流動電費', R.map(b => b.energy_fee), T.threshold),
+    line('AMI 估算', R.map(b => b.ami && b.ami.coverage >= 0.99 ? b.ami.energy_fee : null), T.tick, [6, 4]),
+  ]);
+  if (chartBills) chartBills.destroy();
+  chartBills = new Chart(q('chartBills'), {
+    data: { labels, datasets: ds },
+    options: {
+      responsive:true, maintainAspectRatio:false,
+      plugins:{ legend:{labels:{color:T.legend}}, tooltip:{mode:'index', intersect:false,
+        callbacks:{ label: c => `${c.dataset.label}: ${c.dataset.yAxisID === 'y2' ? 'NT$ ' + money(c.raw) : fmt(c.raw, 0) + ' 度'}` }} },
+      interaction:{ mode:'index', intersect:false },
+      scales:{ x:{stacked:true, ticks:{color:C.tick, maxTicksLimit:16}, grid:{color:C.grid}},
+               y:{stacked:true, beginAtZero:true, ticks:{color:C.tick}, grid:{color:C.grid}, title:{display:true, text:'度 (kWh)', color:C.tick}},
+               y2:{position:'right', beginAtZero:true, ticks:{color:C.tick}, grid:{display:false}, title:{display:true, text:'元 (NT$)', color:C.tick}} }
+    },
+  });
+}
+
 function renderBills() {
   const name = q('billMeter').value;
   const rows = BILLS[name] || [];
+  const chart = q('billView').value === 'chart';
+  q('billTblWrap').hidden = chart; q('billChartWrap').hidden = !chart;
+  if (chart) { renderBillChart(rows, rows[0]?.tariff === 'tou2'); return; }
   const tou = rows[0]?.tariff === 'tou2';
   const head = `<tr><th>期別</th><th>計費期間</th>
     <th class="num">帳單度數</th>${tou ? '<th class="num">尖峰 / 離峰</th>' : ''}
@@ -973,6 +1011,7 @@ function setTheme(name) {
   swapSeries(chartDaily, map); swapSeries(chart15, map); swapSeries(chartPlug, map);
   q('themeSel').value = name;
   recolorChart(chartDaily); recolorChart(chart15); recolorChart(chartPlug);
+  if (q('billView').value === 'chart' && BILLS) renderBills();   // 帳單圖的折線顏色跟主題走, 直接重畫
 }
 q('themeSel').value = document.documentElement.dataset.theme;
 q('themeSel').addEventListener('change', e => setTheme(e.target.value));
@@ -987,6 +1026,8 @@ q('unitSel').addEventListener('change', loadDaily);
 q('dateSel').addEventListener('change', load15);
 q('aggSel').addEventListener('change', load15);
 q('billMeter').addEventListener('change', renderBills);
+q('billView').value = localStorage.getItem('billView') || 'table';
+q('billView').addEventListener('change', () => { localStorage.setItem('billView', q('billView').value); renderBills(); });
 q('syncBtn').addEventListener('click', async () => {
   q('syncBtn').disabled = true; q('syncBtn').textContent = '同步中…';
   try { await fetch('/api/sync', {method:'POST'}); await reloadAll(); }
