@@ -3,101 +3,308 @@
 <head>
 <meta charset="utf-8">
 <title>台電 AMI Dashboard v{{ version }}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" integrity="sha384-NrKB+u6Ts6AtkIhwPixiKTzgSKNblyhlk0Sohlgar9UHUBzai/sgnNNWWd291xqt" crossorigin="anonymous"></script>
 <script>document.documentElement.dataset.theme = localStorage.getItem('theme') || 'dark';</script>
 <style>
-  /* 主題: 預設夜色, data-theme="light" = 日間 */
+  /* 綠電插畫風: 淡綠底、白色圓角卡片; 日間/夜色用 light-dark(), 由 data-theme 切換 color-scheme */
   :root {
-    color-scheme: dark;
-    --bg:#0b0d12; --card:#141821; --border:#1f2430; --input-border:#2a3140; --input-hover:#4a556b;
-    --text:#e7e9ee; --text2:#9aa4b7; --muted:#6b7589; --hover:#1a1f2b; --link:#6ea8ff;
-    --ok:#63D5B2; --bad:#ff6b6b; --warn:#ffd166; --orange:#f0a060; --weekend:#96b4ff;
+    color-scheme: light dark;
+    --bg:     light-dark(#eef5ea, #0d1712);
+    --ink:    light-dark(#10261c, #e7f0ea);
+    --mut:    light-dark(#4b6255, #9bb2a5);
+    --panel:  light-dark(#ffffff, #15231b);
+    --rule:   light-dark(#d5e2d6, #2a3d32);
+    --soft:   light-dark(#f3f8f1, #111d17);
+    --off:    light-dark(#008a74, #13a88d);
+    --peak:   light-dark(#c8371e, #ec5a3e);
+    --ymm:    light-dark(#3c63c9, #6b8ff0);
+    --pkband: light-dark(#fbe9e5, #2e1f1b);
+    --wk:     light-dark(#e8f1e5, #1b2c22);
+    --ok:     light-dark(#1d7a3c, #5cc27f);
+    --sky:    light-dark(#cdeedd, #0f2219);
+    --h3:     light-dark(#a6d9b2, #1b3a2a);
+    --h2:     light-dark(#6cbf7e, #22503a);
+    --h1:     light-dark(#3f9a5c, #2b6445);
+    --ground: light-dark(#1f5a3a, #102a1d);
+    --sun:    #ffc52e;
+    --hol:    light-dark(#9a6a00, #ffc52e);              /* 國定假日 */
+    --amber:  light-dark(#a86a00, #ffc52e);
+    --btn:    light-dark(#1f5a3a, #2f8a55);
+    --btn-hover: light-dark(#17482e, #36a063);
+    --shadow: light-dark(0 1px 2px rgba(16,38,28,.06), 0 1px 2px rgba(0,0,0,.4));
+    /* 舊名稱 (JS 的 inline style 會用到) */
+    --text: var(--ink); --text2: var(--mut); --muted: var(--mut); --card: var(--panel); --border: var(--rule);
+    --input-border: var(--rule); --input-hover: var(--mut); --hover: var(--soft); --link: var(--ok);
+    --bad: var(--peak); --warn: var(--peak); --orange: var(--hol); --weekend: var(--ok);
+    --font: "Archivo", "Noto Sans TC", -apple-system, "PingFang TC", sans-serif;
   }
-  :root[data-theme="light"] {
-    color-scheme: light;
-    --bg:#f3f5f9; --card:#ffffff; --border:#dde2ea; --input-border:#c7cfdb; --input-hover:#8f9bb0;
-    --text:#1b2130; --text2:#4b5568; --muted:#7a8497; --hover:#eef2f8; --link:#2563eb;
-    --ok:#0f9a6e; --bad:#d64040; --warn:#b7791f; --orange:#c76a1e; --weekend:#3b5bd6;
-  }
-  body, .card, .kpi > div, .cycle > div, select, input, button { transition: background-color .2s, border-color .2s, color .2s; }
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"]  { color-scheme: dark; }
+
   * { box-sizing: border-box; }
-  body { font-family: -apple-system, "SF Pro", "PingFang TC", sans-serif;
-         margin: 0; background: var(--bg); color: var(--text); }
-  header { padding: 16px 24px; border-bottom: 1px solid var(--border);
-           display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-  header h1 { font-size: 18px; margin: 0; letter-spacing: 1px; }
-  header h1 .ver a { color: var(--link); text-decoration: none; }
-  header h1 .ver a:hover { text-decoration: underline; }
-  header h1 .ver { font-size: 12px; font-weight: 400; color: var(--muted); letter-spacing: 0; margin-left: 8px; }
-  header .status { margin-left: auto; font-size: 13px; color: var(--text2); }
-  main { padding: 20px 24px 60px; display: grid; gap: 20px;
-         grid-template-columns: 1fr 1fr; max-width: 1400px; }
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px;
-          padding: 16px; }
-  .card h2 { margin: 0 0 12px; font-size: 14px; font-weight: 600;
-             color: var(--text2); letter-spacing: 0.5px; text-transform: uppercase; }
+  body { font-family: var(--font); margin: 0; background: var(--bg); color: var(--ink);
+         line-height: 1.5; -webkit-font-smoothing: antialiased; }
+  body, .card, .kpi > div, .cycle > div, select, input, button { transition: background-color .2s, border-color .2s, color .2s; }
+  .num, td.num, th.num, .kpi .value, .cycle .big, .hero h1 { font-variant-numeric: tabular-nums; }
+  a { color: var(--ok); }
+
+  /* ---------- 頁首插畫 ---------- */
+  .wrap { max-width: 1400px; margin: 0 auto; padding: 0 16px; }
+  .hero { max-width: 1400px; margin: 16px auto 0; border-radius: 18px; overflow: hidden;
+          background: var(--sky); box-shadow: var(--shadow); }
+  .hero .art { position: relative; }
+  .hero svg { display: block; width: 100%; height: auto; }
+  .hero .ground { height: 18px; background: var(--ground); }
+  .hero-title { position: absolute; left: 4%; top: 9%; max-width: 46%; }
+  .hero .eyebrow { margin: 0; font-size: clamp(12px, 1.1vw, 15px); font-weight: 600; color: var(--mut); letter-spacing: .3px; }
+  .hero h1 { margin: 4px 0 6px; font-size: clamp(24px, 3.2vw, 44px); font-weight: 800; line-height: 1.12;
+             letter-spacing: -.5px; color: var(--ink); }
+  .hero h1 .num { color: var(--off); }
+  .hero .hero-sub { margin: 0; font-size: clamp(12px, 1.05vw, 14px); color: var(--mut); }
+  .sky   { fill: var(--sky); }
+  .hill3 { fill: var(--h3); } .hill2 { fill: var(--h2); } .hill1 { fill: var(--h1); }
+  .sun   { fill: var(--sun); } .sun-halo { fill: light-dark(rgba(255,197,46,.28), rgba(255,197,46,.12)); }
+  .star  { fill: light-dark(transparent, #e7f0ea); }
+  .mill  { fill: light-dark(#ffffff, #dfe9e2); stroke: light-dark(#cfe3d5, #2a3d32); stroke-width: 1; }
+  .wall  { fill: light-dark(#fffdf6, #e2ebe4); }
+  .roof  { fill: #1f5a3a; }
+  .solar { fill: #2f5fb8; stroke: #9fc0ff; stroke-width: 1; }
+  .win   { fill: #ffd95a; stroke: #1f5a3a; stroke-width: 2; }
+  .ev    { fill: light-dark(#3c63c9, #6b8ff0); }
+  .ev-glass { fill: light-dark(#d6e4ff, #20324f); }
+  .tyre  { fill: #10261c; } .rim { fill: #cfd8d3; }
+  .post  { fill: light-dark(#f4f7f2, #cfdcd3); stroke: #1f5a3a; stroke-width: 2; }
+  .wire  { fill: none; stroke: var(--ink); stroke-width: 2; stroke-dasharray: 6 6; opacity: .55; }
+  .cable { fill: none; stroke: #10261c; stroke-width: 3; stroke-linecap: round; }
+  .tree  { fill: light-dark(#2f7d4b, #1e4a33); } .trunk { fill: light-dark(#6b4f2f, #4a3824); }
+  .lbl   { font: 700 22px var(--font); fill: var(--ink); paint-order: stroke;
+           stroke: light-dark(#ffffff, #0d1712); stroke-width: 5px; stroke-linejoin: round; }
+  .lbl.sm { font-size: 17px; }
+
+  /* ---------- 工具列 / 區塊導覽 ---------- */
+  .toolbar { display: flex; align-items: center; gap: 10px 12px; flex-wrap: wrap; margin-top: 16px;
+             background: var(--panel); border: 1px solid var(--rule); border-radius: 18px; padding: 10px 14px;
+             box-shadow: var(--shadow); }
+  .toolbar .brand { font-weight: 700; font-size: 15px; }
+  .toolbar .ver { font-size: 12px; color: var(--mut); font-weight: 400; margin-left: 6px; }
+  .toolbar .status { margin-left: auto; font-size: 13px; color: var(--mut); }
+  .tlink { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 22px;
+           border: 1px solid var(--rule); color: var(--ink); text-decoration: none; font-size: 13px; font-weight: 500; }
+  .tlink:hover { border-color: var(--mut); background: var(--soft); }
+  .secnav { position: sticky; top: 0; z-index: 5; display: flex; gap: 8px; overflow-x: auto; padding: 12px 0;
+            background: var(--bg); scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .secnav::-webkit-scrollbar { display: none; }
+  .secnav a { flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px;
+              border-radius: 22px; background: var(--panel); border: 1px solid var(--rule); color: var(--ink);
+              text-decoration: none; font-size: 14px; font-weight: 600; white-space: nowrap; box-shadow: var(--shadow); }
+  .secnav a:hover { border-color: var(--off); color: var(--off); }
+  section[id] { scroll-margin-top: 76px; }
+
+  /* ---------- 卡片 ---------- */
+  main { padding: 0 0 60px; display: grid; gap: 16px; grid-template-columns: 1fr 1fr; }
+  .card { background: var(--panel); border: 1px solid var(--rule); border-radius: 18px; padding: 18px 20px;
+          box-shadow: var(--shadow); min-width: 0; }
+  .card h2 { margin: 0 0 14px; font-size: 17px; font-weight: 700; color: var(--ink); letter-spacing: 0; }
   .card.full { grid-column: 1 / -1; }
-  .ctrl { display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
-          font-size: 13px; color: var(--text2); }
-  select, input[type=date], button {
-    background: var(--bg); color: var(--text); border: 1px solid var(--input-border);
-    border-radius: 6px; padding: 6px 10px; font: inherit;
-  }
-  button { cursor: pointer; }
-  button:hover { border-color: var(--input-hover); }
-  button.primary { background: #3b82f6; border-color: #3b82f6; color: white; }
-  button.primary:hover { background: #2563eb; }
-  .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
-  .kpi > div { background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
-               padding: 10px 14px; }
-  .kpi .label { font-size: 11px; color: var(--muted); letter-spacing: 0.5px;
-                text-transform: uppercase; }
-  .kpi .value { font-size: 20px; font-weight: 600; margin-top: 2px; }
-  .kpi .unit { font-size: 12px; color: var(--text2); margin-left: 4px; }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
-  th { color: var(--muted); font-weight: 500; }
-  .ok { color: var(--ok); } .bad { color: var(--bad); }
+  .row { display: flex; gap: 10px 14px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+  .ctrl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 14px; color: var(--mut); }
+  .legend { font-size: 13px; color: var(--mut); line-height: 1.7; }
+  .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin: 0 4px 0 10px; vertical-align: -1px;
+         box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
+  .muted { color: var(--mut); }
+  .ok { color: var(--ok); } .bad { color: var(--peak); }
+  .warn { color: var(--peak); font-weight: 700; }
+  .diff-ok { color: var(--ok); } .diff-warn { color: var(--amber); } .diff-bad { color: var(--peak); font-weight: 700; }
   canvas { max-height: 320px; }
-  .row { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
-  .legend { font-size: 12px; color: var(--text2); }
-  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin:0 4px 0 10px; vertical-align:-1px; }
-  .cycle { display:grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .cycle > div { background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:12px 14px; }
-  .cycle .big { font-size: 26px; font-weight: 700; }
-  .cycle .sub { font-size: 12px; color:var(--text2); margin-top:4px; line-height:1.6; }
-  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
-  .diff-ok { color:var(--ok); } .diff-warn { color:var(--orange); } .diff-bad { color:var(--bad); }
-  .muted { color:var(--muted); }
-  input[type=number] { background:var(--bg); color:var(--text); border:1px solid var(--input-border); border-radius:6px; padding:6px 8px; font:inherit; width:80px; }
-  #alertTbl tbody tr { cursor:pointer; } #alertTbl tbody tr:hover { background:var(--hover); }
-  .warn { color:var(--warn); }
-  #themeSel { padding: 5px 8px; }
-  a { color: var(--link); }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; } .kpi, .cycle { grid-template-columns: 1fr 1fr; } }
+
+  /* ---------- 表單元件: 藥丸形, 最小 44px ---------- */
+  select, input[type=date], input[type=number], input[type=password], button {
+    min-height: 44px; font: inherit; font-size: 14px; color: var(--ink);
+    background: var(--panel); border: 1px solid var(--rule); border-radius: 22px; padding: 0 16px;
+  }
+  select { padding-right: 12px; cursor: pointer; }
+  input[type=number] { width: 96px; padding: 0 12px; }
+  select:hover, input:hover { border-color: var(--mut); }
+  select:focus-visible, input:focus-visible, button:focus-visible, a:focus-visible, summary:focus-visible {
+    outline: 3px solid color-mix(in srgb, var(--off) 45%, transparent); outline-offset: 2px; }
+  button { cursor: pointer; background: transparent; font-weight: 600; }
+  button:hover { border-color: var(--mut); background: var(--soft); }
+  button.primary { background: var(--btn); border-color: var(--btn); color: #fff; }
+  button.primary:hover { background: var(--btn-hover); border-color: var(--btn-hover); }
+  button:disabled { opacity: .6; cursor: progress; }
+  #themeSel { padding: 0 12px; }
+  summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; }
+  ol a { display: inline-flex; align-items: center; min-height: 44px; }
+  code { background: var(--soft); border: 1px solid var(--rule); border-radius: 6px; padding: 1px 5px; font-size: 12px; }
+
+  /* ---------- KPI / 本期估算 ---------- */
+  .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .kpi > div { background: var(--soft); border: 1px solid var(--rule); border-radius: 14px; padding: 12px 16px; }
+  .kpi .label { font-size: 12px; color: var(--mut); font-weight: 500; }
+  .kpi .value { font-size: 22px; font-weight: 700; margin-top: 2px; }
+  .kpi .unit { font-size: 12px; color: var(--mut); margin-left: 4px; font-weight: 500; }
+  .cycle { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .cycle > div { background: var(--soft); border: 1px solid var(--rule); border-radius: 14px; padding: 14px 18px; }
+  .cycle .big { font-size: 30px; font-weight: 800; letter-spacing: -.3px; color: var(--ink); }
+  .cycle .sub { font-size: 13px; color: var(--mut); margin-top: 4px; line-height: 1.7; }
+
+  /* ---------- 表格 ---------- */
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 10px; border-bottom: 1px solid var(--rule); }
+  th { color: var(--mut); font-weight: 600; font-size: 12px; border-bottom: 2px solid var(--ink); white-space: nowrap; }
+  tbody tr:hover { background: var(--soft); }
+  td.num, th.num { text-align: right; }
+  #alertTbl tbody tr { cursor: pointer; }
+  #alertTbl td { padding-top: 13px; padding-bottom: 13px; }
+
+  @media (max-width: 900px) {
+    main { grid-template-columns: 1fr; }
+    .kpi, .cycle { grid-template-columns: 1fr 1fr; }
+  }
+  @media (max-width: 640px) {
+    .wrap { padding: 0 10px; }
+    .hero { margin: 10px 10px 0; }
+    .hero svg { height: 160px; }
+    .hero-title { position: static; max-width: none; padding: 14px 16px 16px; }
+    .toolbar .status { margin-left: 0; width: 100%; order: 5; }
+    .kpi, .cycle { grid-template-columns: 1fr; }
+    .card { padding: 16px 14px; }
+    .cycle .big { font-size: 26px; }
+    /* 表格改上下堆疊: 每列一張小卡, 欄名放左邊 (data-label 由 JS 依表頭補上) */
+    table, tbody, tr, td { display: block; width: 100%; }
+    thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    tbody tr { border: 1px solid var(--rule); border-radius: 14px; padding: 4px 14px; margin-bottom: 10px; background: var(--soft); }
+    td, td.num { text-align: right; padding: 9px 0; min-height: 40px; overflow-wrap: anywhere; }
+    td:last-child { border-bottom: 0; }
+    td::before { content: attr(data-label); float: left; margin-right: 12px; max-width: 45%;
+                 color: var(--mut); font-size: 12px; font-weight: 600; text-align: left; }
+    td[colspan]::before { content: none; }
+    #alertTbl td { padding-top: 9px; padding-bottom: 9px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
 </style>
 </head>
 <body>
 
-<header>
-  <h1>⚡ 台電 AMI Dashboard <span class="ver">v{{ version }} · build {{ build_time }} ·
-    <a href="https://service.taipower.com.tw/ebpps2/bill/myebill-overview" target="_blank" rel="noopener">台電 AMI 查詢 ↗</a> ·
-    <a href="https://github.com/ue0705/taipower-ami-power-meter-dashboard" target="_blank" rel="noopener" title="原始碼與說明文件">GitHub ↗</a></span></h1>
+<header class="hero">
+  <div class="art">
+    <svg viewBox="0 0 1200 300" preserveAspectRatio="xMaxYMax slice" role="img" aria-label="綠電插畫：林口的家有太陽能板和電動車，遠方山頂是陽明山的家">
+      <defs>
+        <g id="mill">
+          <polygon class="mill" points="-3,0 3,0 6,90 -6,90"/>
+          <g>
+            <path class="mill" d="M0,0 L-4,-8 L0,-58 L4,-8Z"/>
+            <path class="mill" d="M0,0 L-4,-8 L0,-58 L4,-8Z" transform="rotate(120)"/>
+            <path class="mill" d="M0,0 L-4,-8 L0,-58 L4,-8Z" transform="rotate(240)"/>
+            <animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="9s" repeatCount="indefinite"/>
+          </g>
+          <circle class="mill" r="5"/>
+        </g>
+        <g id="tree"><rect class="trunk" x="-2.5" y="-4" width="5" height="14" rx="1"/><circle class="tree" cy="-14" r="13"/></g>
+      </defs>
+
+      <rect class="sky" width="1200" height="300"/>
+      <g>
+        <circle class="star" cx="560" cy="36" r="1.6"/><circle class="star" cx="640" cy="22" r="1.2"/>
+        <circle class="star" cx="760" cy="48" r="1.5"/><circle class="star" cx="860" cy="26" r="1.2"/>
+        <circle class="star" cx="930" cy="62" r="1.4"/><circle class="star" cx="1010" cy="20" r="1.1"/>
+        <circle class="star" cx="1180" cy="30" r="1.3"/><circle class="star" cx="700" cy="70" r="1"/>
+      </g>
+      <circle class="sun-halo" cx="1110" cy="60" r="48"/>
+      <circle class="sun" cx="1110" cy="60" r="32"/>
+
+      <!-- 遠山 + 陽明山的小房子 -->
+      <path class="hill3" d="M0,200 C160,190 320,160 460,128 C560,104 620,88 700,90 C800,94 900,130 1020,140 C1100,146 1160,140 1200,136 L1200,300 L0,300Z"/>
+      <use href="#mill" transform="translate(1000,78) scale(.7)"/>
+      <use href="#mill" transform="translate(1176,90) scale(.52)"/>
+      <g transform="translate(684,66)">
+        <rect class="wall" x="-13" y="6" width="26" height="18" rx="1"/>
+        <polygon class="roof" points="-17,8 0,-6 17,8"/>
+        <rect class="win" x="-4" y="12" width="8" height="7" stroke-width="1.2"/>
+      </g>
+      <text class="lbl sm" x="684" y="52" text-anchor="middle">陽明山</text>
+
+      <!-- 中景 -->
+      <path class="hill2" d="M0,222 C140,196 300,186 440,200 C580,214 700,206 820,190 C960,172 1080,178 1200,188 L1200,300 L0,300Z"/>
+      <use href="#mill" transform="translate(560,140) scale(.75)"/>
+      <use href="#tree" transform="translate(470,206) scale(.9)"/>
+      <use href="#tree" transform="translate(498,210) scale(.7)"/>
+      <path class="wire" d="M672,84 C610,126 640,178 716,182"/>
+
+      <!-- 前景 + 林口的家 -->
+      <path class="hill1" d="M0,262 C180,238 360,234 520,248 C660,260 760,258 900,248 C1020,240 1110,242 1200,248 L1200,300 L0,300Z"/>
+      <use href="#tree" transform="translate(650,252)"/>
+      <use href="#tree" transform="translate(1092,248) scale(.85)"/>
+
+      <rect class="wall" x="710" y="186" width="160" height="70"/>
+      <polygon class="roof" points="698,188 730,140 850,140 882,188"/>
+      <g class="solar">
+        <polygon points="742,148 776,148 772,180 737,180"/>
+        <polygon points="782,148 816,148 813,180 778,180"/>
+        <polygon points="822,148 856,148 854,180 819,180"/>
+      </g>
+      <path d="M740,164 H856 M759,148 L755,180 M799,148 L796,180 M839,148 L837,180" stroke="#9fc0ff" stroke-width="1" fill="none"/>
+      <rect class="win" x="726" y="202" width="26" height="22" rx="2"/>
+      <rect class="win" x="828" y="202" width="26" height="22" rx="2"/>
+      <rect class="roof" x="776" y="212" width="28" height="44" rx="2"/>
+      <circle cx="798" cy="235" r="2" fill="#ffd95a"/>
+      <text class="lbl" x="790" y="128" text-anchor="middle">林口</text>
+
+      <!-- 充電樁 + 電動車 -->
+      <rect class="post" x="888" y="212" width="16" height="44" rx="3"/>
+      <rect x="891" y="218" width="10" height="8" rx="1" fill="#5cc27f"/>
+      <path class="cable" d="M904,234 C916,252 926,250 934,240"/>
+      <path class="ev" d="M922,252 L922,238 Q926,228 938,226 L954,212 Q960,206 970,206 L1000,206 Q1010,206 1016,214 L1028,226 Q1036,228 1036,238 L1036,252 Z"/>
+      <path class="ev-glass" d="M958,214 L968,210 L982,210 L982,226 L948,226Z"/>
+      <path class="ev-glass" d="M986,210 L1002,210 Q1008,210 1012,216 L1018,226 L986,226Z"/>
+      <path d="M978,232 L972,242 L978,242 L974,250 L984,238 L978,238 L982,232Z" fill="#ffd95a"/>
+      <circle class="tyre" cx="944" cy="254" r="10"/><circle class="rim" cx="944" cy="254" r="4"/>
+      <circle class="tyre" cx="1014" cy="254" r="10"/><circle class="rim" cx="1014" cy="254" r="4"/>
+    </svg>
+    <div class="hero-title">
+      <p class="eyebrow">⚡ 台電 AMI ・ 家庭電力數位孿生</p>
+      <h1 id="heroTitle">本期預估電費載入中…</h1>
+      <p class="hero-sub" id="heroSub"></p>
+    </div>
+  </div>
+  <div class="ground"></div>
+</header>
+
+<div class="wrap">
+<div class="toolbar">
+  <span class="brand">台電 AMI Dashboard<span class="ver">v{{ version }} · build {{ build_time }}</span></span>
+  <a class="tlink" href="https://service.taipower.com.tw/ebpps2/bill/myebill-overview" target="_blank" rel="noopener">台電 AMI 查詢 ↗</a>
+  <a class="tlink" href="https://github.com/ue0705/taipower-ami-power-meter-dashboard" target="_blank" rel="noopener" title="原始碼與說明文件">GitHub ↗</a>
   <span class="status" id="syncStatus">同步狀態載入中…</span>
   <select id="themeSel" title="畫面風格">
     <option value="dark">🌙 夜色</option>
     <option value="light">☀️ 日間</option>
   </select>
   <button class="primary" id="syncBtn">立即同步</button>
-</header>
+</div>
+
+<nav class="secnav" aria-label="區塊導覽">
+  <a href="#sec-cycle">本期估算</a>
+  <a href="#sec-daily">每日用電</a>
+  <a href="#sec-day">單日對比</a>
+  <a href="#alertCard">尖峰警示</a>
+  <a href="#sec-bills">帳單</a>
+  <a href="#sessCard">台電 session</a>
+  <a href="#sec-sync">同步歷史</a>
+  <a href="#sec-range">資料範圍</a>
+</nav>
 
 <main>
-  <section class="card full">
+  <section class="card full" id="sec-cycle">
     <h2>本期電費估算 ・ 尚未出帳</h2>
     <div class="cycle" id="cycle"></div>
   </section>
 
-  <section class="card full">
+  <section class="card full" id="sec-daily">
     <h2>每日用電 / 電費</h2>
     <div class="row">
       <label class="ctrl">天數
@@ -111,14 +318,14 @@
           <option value="cost">電費 (元, 流動電費估算)</option>
         </select>
       </label>
-      <span class="legend">林口 (二段式)<span class="dot" style="background:#63D5B2"></span>離峰<span class="dot" style="background:#FF3333"></span>尖峰
-        ・ 陽明山 (累進)<span class="dot" style="background:#f0a060"></span>
-        ・ 底色：<span class="dot" style="background:rgba(110,150,255,0.45)"></span>週末<span class="dot" style="background:rgba(240,160,96,0.55)"></span>國定假日</span>
+      <span class="legend">林口 (二段式)<span class="dot" style="background:var(--off)"></span>離峰<span class="dot" style="background:var(--peak)"></span>尖峰
+        ・ 陽明山 (累進)<span class="dot" style="background:var(--ymm)"></span>
+        ・ 底色：<span class="dot" style="background:var(--wk)"></span>週末<span class="dot" style="background:rgba(255,197,46,0.45)"></span>國定假日</span>
     </div>
     <canvas id="chartDaily"></canvas>
   </section>
 
-  <section class="card full">
+  <section class="card full" id="sec-day">
     <h2>單日用電 ・ 兩電號對比</h2>
     <div class="row">
       <label class="ctrl">日期
@@ -152,7 +359,7 @@
     <div style="overflow-x:auto;margin-top:12px;max-height:420px;overflow-y:auto"><table id="alertTbl"></table></div>
   </section>
 
-  <section class="card full">
+  <section class="card full" id="sec-bills">
     <h2>帳單資訊(含公用電費) ・ 台電帳單 vs 本機AMI計算</h2>
     <div class="row">
       <label class="ctrl">電號 <select id="billMeter"></select></label>
@@ -167,8 +374,8 @@
     <div class="legend" id="sessState" style="margin-bottom:10px">讀取中…</div>
     <div class="row">
       <input type="password" id="sessInput" placeholder="貼上 SESSION cookie 的 Value" autocomplete="off"
-             style="flex:1;min-width:260px;background:var(--bg);color:var(--text);border:1px solid var(--input-border);border-radius:6px;padding:7px 9px;font:inherit">
-      <button id="sessSave">驗證並更新</button>
+             style="flex:1;min-width:240px">
+      <button class="primary" id="sessSave">驗證並更新</button>
       <span id="sessMsg" class="legend"></span>
     </div>
     <details style="margin-top:10px"><summary class="legend" style="cursor:pointer">怎麼取得 SESSION？</summary>
@@ -182,20 +389,21 @@
     </details>
   </section>
 
-  <section class="card">
+  <section class="card" id="sec-sync">
     <h2>同步歷史</h2>
     <table id="syncLog"><thead>
       <tr><th>開始</th><th>完成</th><th>結果</th><th>說明</th></tr>
     </thead><tbody></tbody></table>
   </section>
 
-  <section class="card">
+  <section class="card" id="sec-range">
     <h2>本機資料範圍</h2>
     <table id="rangeTbl"><thead>
       <tr><th>電號</th><th>最早</th><th>最新</th><th>天數</th></tr>
     </thead><tbody></tbody></table>
   </section>
 </main>
+</div>
 
 <script>
 
@@ -205,20 +413,26 @@ const q = (id) => document.getElementById(id);
 const api = async (p) => (await fetch(p)).json();
 
 const METERS = {{ meters|tojson }};
-const C = { off:'#63D5B2', peak:'#FF3333', ym:'#f0a060', grid:'#1f2430', tick:'#6b7589' };
+// AMI 原始資料的計費顏色 (line_color / bill_color), 只拿來判斷尖/離峰, 不是畫圖用的顏色
+const BC = { off:'#63D5B2', peak:'#FF3333' };
+const FONT = '"Archivo", "Noto Sans TC", sans-serif';
+Chart.defaults.font.family = FONT;
+const C = { off:'#008a74', peak:'#c8371e', ym:'#3c63c9', grid:'#e3ece2', tick:'#4b6255' };
 // 依主題變動的圖表顏色 (canvas 讀不到 CSS 變數, 這裡另外存一份)
 const THEMES = {
-  dark:  { grid:'#1f2430', tick:'#6b7589', legend:'#9aa4b7', weekBand:'rgba(255,255,255,0.045)', weekLine:'rgba(154,164,183,0.55)',
-           weekLabel:'#6b7589', weekendBg:'rgba(110,150,255,0.10)', weekendText:'rgba(150,180,255,0.9)',
-           holidayBg:'rgba(240,160,96,0.16)', holidayText:'rgba(240,160,96,0.95)',
-           peakBg:'rgba(255,51,51,0.10)', offBg:'rgba(99,213,178,0.07)', peakText:'rgba(255,120,120,0.85)', offText:'rgba(99,213,178,0.85)', threshold:'#ffd166' },
-  light: { grid:'#e3e7ee', tick:'#6b7589', legend:'#4b5568', weekBand:'rgba(30,50,90,0.045)', weekLine:'rgba(90,100,120,0.5)',
-           weekLabel:'#7a8497', weekendBg:'rgba(70,110,230,0.09)', weekendText:'rgba(50,80,200,0.9)',
-           holidayBg:'rgba(230,140,60,0.16)', holidayText:'rgba(190,100,20,0.95)',
-           peakBg:'rgba(230,40,40,0.08)', offBg:'rgba(20,170,120,0.08)', peakText:'rgba(200,40,40,0.85)', offText:'rgba(15,140,100,0.9)', threshold:'#d4930d' },
+  dark:  { off:'#13a88d', peak:'#ec5a3e', ym:'#6b8ff0',
+           grid:'#22342a', tick:'#9bb2a5', legend:'#9bb2a5', weekBand:'rgba(231,240,234,0.035)', weekLine:'rgba(155,178,165,0.45)',
+           weekLabel:'#9bb2a5', weekendBg:'#1b2c22', weekendText:'#5cc27f',
+           holidayBg:'rgba(255,197,46,0.14)', holidayText:'#ffc52e',
+           peakBg:'#2e1f1b', offBg:'rgba(19,168,141,0.06)', peakText:'#ec5a3e', offText:'#13a88d', threshold:'#ffc52e' },
+  light: { off:'#008a74', peak:'#c8371e', ym:'#3c63c9',
+           grid:'#e3ece2', tick:'#4b6255', legend:'#4b6255', weekBand:'rgba(16,38,28,0.03)', weekLine:'rgba(75,98,85,0.45)',
+           weekLabel:'#4b6255', weekendBg:'#e8f1e5', weekendText:'#1d7a3c',
+           holidayBg:'rgba(255,197,46,0.22)', holidayText:'#9a6a00',
+           peakBg:'#fbe9e5', offBg:'rgba(0,138,116,0.045)', peakText:'#c8371e', offText:'#008a74', threshold:'#b07800' },
 };
 let T = THEMES[document.documentElement.dataset.theme] || THEMES.dark;
-C.grid = T.grid; C.tick = T.tick;
+C.grid = T.grid; C.tick = T.tick; C.off = T.off; C.peak = T.peak; C.ym = T.ym;
 const AXES = (ytitle) => ({
   x: { stacked:true, ticks:{color:C.tick, maxTicksLimit:16}, grid:{color:C.grid} },
   y: { stacked:true, ticks:{color:C.tick}, grid:{color:C.grid}, title:{display:true, text:ytitle, color:C.tick} },
@@ -229,6 +443,12 @@ let chartDaily, chart15;
 // ---------- 本期估算 ----------
 async function loadCycle() {
   const rows = await api('/api/cycle');
+  const lead = rows.find(c => c.tariff === 'tou2') || rows[0];
+  if (lead) {
+    q('heroTitle').innerHTML = `${lead.name}本期預估 <span class="num">NT$${money(lead.proj_total)}</span>`;
+    q('heroSub').textContent = rows.filter(c => c !== lead).map(c => `${c.name}本期預估 NT$${money(c.proj_total)}`)
+      .concat([`${lead.start} ~ ${lead.end} ・ 資料到 ${lead.data_until}`]).join(' ・ ');
+  }
   q('cycle').innerHTML = rows.map(c => {
     const split = c.tariff === 'tou2'
       ? `尖峰 ${fmt(c.kwh_peak,1)} ・ 離峰 ${fmt(c.kwh_off,1)} 度<br>` : '';
@@ -279,12 +499,12 @@ const weekBands = {
           continue;
         }
         ctx.fillStyle = T.holidayBg; ctx.fillRect(h0, top, h1 - h0, bottom - top);
-        ctx.setLineDash([]); ctx.fillStyle = T.holidayText; ctx.font = '11px system-ui'; ctx.textAlign = 'center';
+        ctx.setLineDash([]); ctx.fillStyle = T.holidayText; ctx.font = '11px ' + FONT; ctx.textAlign = 'center';
         ctx.fillText('假', (h0 + h1) / 2, top + 26);
       }
       if (x1 - x0 > 34) {   // 週標籤: 週一日期
         const m = new Date(g.k);
-        ctx.setLineDash([]); ctx.fillStyle = T.weekLabel; ctx.font = '11px system-ui'; ctx.textAlign = 'left';
+        ctx.setLineDash([]); ctx.fillStyle = T.weekLabel; ctx.font = '11px ' + FONT; ctx.textAlign = 'left';
         ctx.fillText(`週 ${m.getMonth()+1}/${m.getDate()}`, x0 + 4, top + 12);
       }
     });
@@ -296,9 +516,9 @@ function makeDaily() {
   chartDaily = new Chart(q('chartDaily'), {
     type: 'bar',
     data: { labels: [], datasets: [
-      { label:'林口 離峰', stack:'lk', backgroundColor:C.off,  data:[], borderRadius:2 },
-      { label:'林口 尖峰', stack:'lk', backgroundColor:C.peak, data:[], borderRadius:2 },
-      { label:'陽明山',    stack:'ym', backgroundColor:C.ym,   data:[], borderRadius:2 },
+      { label:'林口 離峰', stack:'lk', backgroundColor:C.off,  data:[], borderRadius:5 },
+      { label:'林口 尖峰', stack:'lk', backgroundColor:C.peak, data:[], borderRadius:5 },
+      { label:'陽明山',    stack:'ym', backgroundColor:C.ym,   data:[], borderRadius:5 },
     ]},
     options: {
       responsive:true, maintainAspectRatio:false,
@@ -370,7 +590,7 @@ function toHourly(points) {
     if (p.power == null) return;
     const h = parseInt(p.time.slice(0,2), 10);
     b[h].sum += p.power; b[h].n += 1;
-    if (p.bill_color === C.peak) b[h].peak += 1;
+    if (p.bill_color === BC.peak) b[h].peak += 1;
     if (p.price != null) b[h].cost += p.power * p.price;
   });
   return b.map((x,h) => ({ label: String(h).padStart(2,'0')+':00', v: x.n ? x.sum : null,
@@ -388,7 +608,7 @@ const periodBands = {
       ctx.fillStyle = kind.type === 'holiday' ? T.holidayBg : T.weekendBg;
       ctx.fillRect(left, top, right - left, bottom - top);
       ctx.fillStyle = kind.type === 'holiday' ? T.holidayText : T.weekendText;
-      ctx.font = '12px system-ui'; ctx.textAlign = 'center';
+      ctx.font = '12px ' + FONT; ctx.textAlign = 'center';
       ctx.fillText(kind.text, (left + right) / 2, top + 14);
       ctx.restore();
       return;
@@ -409,7 +629,7 @@ const periodBands = {
         ctx.fillRect(x0, top, x1 - x0, bottom - top);
         if (x1 - x0 > 30) {
           ctx.fillStyle = b === 'peak' ? T.peakText : T.offText;
-          ctx.font = '11px system-ui'; ctx.textAlign = 'center';
+          ctx.font = '11px ' + FONT; ctx.textAlign = 'center';
           ctx.fillText(b === 'peak' ? '尖峰' : '離峰', (x0 + x1) / 2, top + 12);
         }
       }
@@ -419,7 +639,7 @@ const periodBands = {
   }
 };
 function bandsOf(points, perHour) {
-  const color = p => p.bill_color === C.peak ? 'peak' : p.bill_color === C.off ? 'off' : null;
+  const color = p => p.bill_color === BC.peak ? 'peak' : p.bill_color === BC.off ? 'off' : null;
   if (!perHour) return points.map(color);
   const h = Array(24).fill(null);
   points.forEach(p => { const k = parseInt(p.time.slice(0,2), 10); const c = color(p); if (c === 'peak' || h[k] == null) h[k] = c ?? h[k]; });
@@ -432,7 +652,7 @@ function build15(type) {
     type,
     data: { labels: [], datasets: METERS.map((m,i) => ({ label:m, data:[],
       borderColor: i===0 ? C.off : C.ym, backgroundColor: i===0 ? C.off : C.ym,
-      tension:0.3, pointRadius:0, borderWidth:2, borderRadius:3 })).concat(type === 'bar' ? [{
+      tension:0.3, pointRadius:0, borderWidth:2, borderRadius:5 })).concat(type === 'bar' ? [{
         type:'line', label:'尖峰警示門檻', data:[], borderColor:T.threshold, backgroundColor:T.threshold, isThreshold:true,
         borderDash:[6,4], pointRadius:0, borderWidth:1.5 }] : []) },
     options: {
@@ -459,7 +679,7 @@ async function load15() {
   chart15.$dayKind = isHoliday ? {type:'holiday', text:`國定假日 (${wdName}) ・ 林口整天離峰`}
                    : isWeekend ? {type:'weekend', text:`${wdName} ・ 林口整天離峰`} : null;
   q('dayNote').innerHTML = `<b style="color:${isHoliday ? 'var(--orange)' : isWeekend ? 'var(--weekend)' : 'var(--text)'}">${wdName}${isHoliday ? ' ・ 國定假日' : ''}</b> ・ ` +
-    '林口<span class="dot" style="background:#63D5B2"></span>離峰<span class="dot" style="background:#FF3333"></span>尖峰 ・ 背景色 = 林口當天計費尖/離峰時段 (週末藍底、國定假日橘底 = 整天離峰)';
+    '林口<span class="dot" style="background:var(--off)"></span>離峰<span class="dot" style="background:var(--peak)"></span>尖峰 ・ 陽明山<span class="dot" style="background:var(--ymm)"></span> ・ 背景色 = 林口當天計費時段 (尖峰淡紅底；週末淡綠底、國定假日淡黃底 = 整天離峰)';
 
   if (agg === 'hour') {
     const any = r.meters.find(m => m.points.length);
@@ -501,7 +721,7 @@ async function load15() {
       ? `<span style="font-size:12px;color:var(--text2);margin-left:6px">峰 ${fmt(day.kwh_peak,1)} / 離 ${fmt(day.kwh_off,1)}</span>` : '';
     kpi.insertAdjacentHTML('beforeend', `
       <div><div class="label">${m.name} 當日用電</div>
-           <div class="value" style="color:${i===0?C.off:C.ym}">${fmt(total)}<span class="unit">kWh</span>${split}</div></div>
+           <div class="value" style="color:${i===0?'var(--off)':'var(--ymm)'}">${fmt(total)}<span class="unit">kWh</span>${split}</div></div>
       <div><div class="label">${m.name} 當日電費 ・ 尖峰小時 ・ 瞬時</div>
            <div class="value">${day ? 'NT$ ' + fmt(day.cost,0) : '-'}
              <span style="font-size:12px;color:var(--text2);margin-left:6px">${fmt(peakHour)} kWh/h ・ ${fmt(peakKw)} kW</span></div></div>`);
@@ -658,10 +878,21 @@ function recolorChart(ch) {
   ch.data.datasets.forEach(ds => { if (ds.isThreshold) ds.borderColor = ds.backgroundColor = T.threshold; });
   ch.update('none');
 }
+// 換主題時把圖上的離峰/尖峰/陽明山顏色換成新主題的 (含 15 分鐘圖的半透明 '33' 版)
+function swapSeries(ch, map) {
+  if (!ch) return;
+  const f = c => typeof c !== 'string' ? c : map[c] ?? (c.length === 9 && map[c.slice(0,7)] ? map[c.slice(0,7)] + c.slice(7) : c);
+  ch.data.datasets.forEach(ds => ['backgroundColor', 'borderColor'].forEach(k => {
+    if (ds[k] != null) ds[k] = Array.isArray(ds[k]) ? ds[k].map(f) : f(ds[k]);
+  }));
+}
 function setTheme(name) {
   document.documentElement.dataset.theme = name;
   localStorage.setItem('theme', name);
-  T = THEMES[name] || THEMES.dark; C.grid = T.grid; C.tick = T.tick;
+  const prev = {...C};
+  T = THEMES[name] || THEMES.dark; C.grid = T.grid; C.tick = T.tick; C.off = T.off; C.peak = T.peak; C.ym = T.ym;
+  const map = {[prev.off]: C.off, [prev.peak]: C.peak, [prev.ym]: C.ym};
+  swapSeries(chartDaily, map); swapSeries(chart15, map);
   q('themeSel').value = name;
   recolorChart(chartDaily); recolorChart(chart15);
 }
@@ -686,6 +917,18 @@ q('syncBtn').addEventListener('click', async () => {
 
 const d = new Date(); d.setDate(d.getDate() - 1);
 q('dateSel').value = d.toISOString().slice(0, 10);
+
+// 手機版表格上下堆疊: 依表頭替每格補上 data-label (表格內容重畫時自動補)
+function labelize(t) {
+  const hs = [...t.querySelectorAll('thead th')].map(th => th.textContent.trim());
+  t.querySelectorAll('tbody tr').forEach(tr => [...tr.children].forEach((td, i) => {
+    if (!td.hasAttribute('colspan')) td.dataset.label = hs[i] || '';
+  }));
+}
+document.querySelectorAll('table').forEach(t => {
+  labelize(t); new MutationObserver(() => labelize(t)).observe(t, {childList:true, subtree:true});
+});
+if (matchMedia('(prefers-reduced-motion: reduce)').matches) document.querySelector('.hero svg')?.pauseAnimations();
 
 makeDaily();
 reloadAll();
