@@ -179,6 +179,7 @@ def main() -> None:
     print(f"keeper 啟動: 每 {args.interval} 分鐘續命, 每 {sync_every * args.interval} 分鐘同步")
 
     n = 0
+    sync_pending = False                 # 上一次完整同步失敗 (逾時等), 下一個正常 tick 補做
     retry = 0                            # 目前是第幾次重試 (0 = 正常排程)
     last_ok = time.time()                # 最後一次成功打到台電的時間
     last_notified = 0.0
@@ -189,10 +190,16 @@ def main() -> None:
             seen_fp, login_at = fp, saved_at
             last_ok = time.time()         # 存檔前剛驗證過, 閒置計時從現在算
         if retry:                         # 重試只續命 (打總覽頁), 不做完整同步, 也不推進同步排程
+            do_sync = False
             alive, msg, touched = tick(args, do_sync=False)
             msg = f"重試 {retry}: {msg}"
         else:
-            alive, msg, touched = tick(args, do_sync=(n % sync_every == 0))
+            do_sync = n % sync_every == 0 or sync_pending
+            alive, msg, touched = tick(args, do_sync=do_sync)
+            if do_sync and alive:
+                sync_pending = not touched    # 同步沒成功 → 下一個正常 tick (約 10 分鐘後) 補做
+                if sync_pending:
+                    msg += " | 下一輪補做同步"
         if touched:
             last_ok = time.time()
         wait = args.interval * 60
@@ -205,12 +212,16 @@ def main() -> None:
         else:
             was_retry, retry = bool(retry), 0
         print(f"[{datetime.now():%m-%d %H:%M:%S}] {msg}", flush=True)
-        if alive:
+        if touched:
+            # 只有真的打到台電才算「活著」; 失效期間遇到逾時不能算, 否則下一次 401
+            # 會重印 session 壽命 (起點也錯), 還會把 3 小時的重發間隔歸零而重複通知
             last_notified = 0.0
             was_alive = True
+        if alive:
             if not was_retry:
                 n += 1
         else:
+            sync_pending = False
             # 失效期間 n 不前進: 重新登入後的第一個 tick 就是完整同步
             n = 0
             life = ""
