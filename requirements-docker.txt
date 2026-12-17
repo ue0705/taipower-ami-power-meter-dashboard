@@ -2,3 +2,4 @@
 requests>=2.32
 flask>=3.0
 python-dotenv>=1.0
+python-kasa>=0.13      # Tapo 插座本地協定 (tapo.py)

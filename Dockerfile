@@ -16,7 +16,7 @@ COPY requirements-docker.txt .
 RUN pip install --no-cache-dir -r requirements-docker.txt
 
 # 只放執行需要的程式 (login.py / backfill 等工具留在 Mac)
-COPY version.py meters.py storage.py tariff.py fetch_ami.py bills.py ebill.py costs.py alerts.py keeper.py app.py ./
+COPY version.py meters.py storage.py tariff.py fetch_ami.py bills.py ebill.py costs.py alerts.py keeper.py app.py tapo.py tapo_logger.py ./
 COPY templates ./templates
 
 # 建置時間 (deploy.sh 帶入), 網頁標題旁顯示

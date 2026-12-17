@@ -27,6 +27,7 @@ import fetch_ami
 import alerts
 import costs
 import tariff
+import tapo
 
 app = Flask(__name__)
 
@@ -165,6 +166,56 @@ def api_session():
         print(f"[{datetime.now():%m-%d %H:%M:%S}] 從 dashboard ({request.remote_addr}) 換上新的台電 session, 電號 {n} 個", flush=True)
         return jsonify({"ok": True, "tokens": n, **fetch_ami.state_info()})
     return jsonify(fetch_ami.state_info())
+
+
+@app.route("/api/plug", methods=["GET", "POST"])
+def api_plug():
+    """Tapo 插座。GET ?hours=24: 最新讀數 + 功率曲線 (tapo_logger 寫的)。POST {on: true/false}: 開關插座。"""
+    if not tapo.enabled():
+        return jsonify({"enabled": False})
+    if request.method == "POST":
+        on = (request.get_json(silent=True) or {}).get("on")
+        if not isinstance(on, bool):
+            return jsonify({"ok": False, "error": "on 要是 true 或 false"}), 400
+        try:
+            r = tapo.set_state(on)
+        except Exception as e:  # noqa: BLE001  連不到插座、握手失敗等
+            return jsonify({"ok": False, "error": f"連不到插座: {type(e).__name__}"}), 502
+        con = storage.connect()
+        with con:
+            storage.insert_plug(con, r)
+        con.close()
+        print(f"[{datetime.now():%m-%d %H:%M:%S}] 從 dashboard ({request.remote_addr}) 把插座{'打開' if on else '關掉'}", flush=True)
+        return jsonify({"ok": True, "latest": r})
+
+    hours = min(max(request.args.get("hours", 24, type=int), 1), 24 * 31)
+    since = (datetime.now() - timedelta(hours=hours)).isoformat(timespec="seconds")
+    con = storage.connect()
+    latest = con.execute("SELECT * FROM plug_readings ORDER BY ts DESC LIMIT 1").fetchone()
+    rows = con.execute("SELECT ts, is_on, power_w, voltage_v, current_a FROM plug_readings"
+                       " WHERE ts >= ? ORDER BY ts", (since,)).fetchall()
+    con.close()
+    # 點太多時合併成 bucket (取平均), 圖上最多約 1500 點
+    bucket = max(30, hours * 3600 // 1500)
+    series, cur = [], None
+    for r in rows:
+        t = datetime.fromisoformat(r["ts"])
+        k = int(t.timestamp()) // bucket
+        if cur is None or cur["k"] != k:
+            cur = {"k": k, "ts": r["ts"], "n": 0, "p": 0.0, "v": 0.0, "a": 0.0, "nv": 0}
+            series.append(cur)
+        cur["n"] += 1
+        cur["p"] += r["power_w"] or 0
+        if r["voltage_v"] is not None:
+            cur["v"] += r["voltage_v"]; cur["a"] += r["current_a"] or 0; cur["nv"] += 1
+    out = [{"ts": c["ts"], "power_w": round(c["p"] / c["n"], 1),
+            "voltage_v": round(c["v"] / c["nv"], 1) if c["nv"] else None,
+            "current_a": round(c["a"] / c["nv"], 3) if c["nv"] else None} for c in series]
+    lat = dict(latest) if latest else None
+    if lat:
+        lat["is_on"] = bool(lat["is_on"])
+        lat["age_sec"] = int((datetime.now() - datetime.fromisoformat(lat["ts"])).total_seconds())
+    return jsonify({"enabled": True, "latest": lat, "bucket_sec": bucket, "series": out})
 
 
 @app.route("/api/version")
