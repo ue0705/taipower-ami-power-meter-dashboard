@@ -386,7 +386,7 @@
     <div class="row">
       <label class="ctrl">電號 <select id="billMeter"></select></label>
       <label class="ctrl">顯示
-        <select id="billView"><option value="table">列表</option><option value="chart">圖表</option></select>
+        <select id="billView"><option value="chart">圖表</option><option value="table">列表</option></select>
       </label>
       <span class="legend">一列 (一點) = 一期帳單：林口 (二段式) 每月抄表、陽明山 (累進) 每兩個月抄表 ・
         「費率重算」= 帳單度數 × 反推費率；「AMI 估算」= 本機 15 分鐘資料 × 費率 (國定假日算離峰)</span>
@@ -436,6 +436,7 @@
 const fmt = (n, d=2) => n == null ? '-' : Number(n).toLocaleString('en-US', {minimumFractionDigits:d, maximumFractionDigits:d});
 const money = (n) => n == null ? '-' : Math.round(n).toLocaleString('en-US');
 const q = (id) => document.getElementById(id);
+const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const api = async (p) => (await fetch(p)).json();
 
 const METERS = {{ meters|tojson }};
@@ -693,7 +694,7 @@ function build15(type) {
 }
 
 async function load15() {
-  const date = q('dateSel').value || new Date().toISOString().slice(0,10);
+  const date = q('dateSel').value || localDate();
   const agg  = q('aggSel').value;
   const r = await api(`/api/compare?date=${date}`);
   const type = agg === 'hour' ? 'bar' : 'line';
@@ -1026,7 +1027,7 @@ q('unitSel').addEventListener('change', loadDaily);
 q('dateSel').addEventListener('change', load15);
 q('aggSel').addEventListener('change', load15);
 q('billMeter').addEventListener('change', renderBills);
-q('billView').value = localStorage.getItem('billView') || 'table';
+q('billView').value = localStorage.getItem('billView') || 'chart';
 q('billView').addEventListener('change', () => { localStorage.setItem('billView', q('billView').value); renderBills(); });
 q('syncBtn').addEventListener('click', async () => {
   q('syncBtn').disabled = true; q('syncBtn').textContent = '同步中…';
@@ -1034,8 +1035,8 @@ q('syncBtn').addEventListener('click', async () => {
   finally { q('syncBtn').disabled = false; q('syncBtn').textContent = '立即同步'; }
 });
 
-const d = new Date(); d.setDate(d.getDate() - 1);
-q('dateSel').value = d.toISOString().slice(0, 10);
+// 單日圖預設今天 (本地時間; toISOString 是 UTC, 台灣 00:00–08:00 會差一天)
+q('dateSel').value = localDate();
 
 // 手機版表格上下堆疊: 依表頭替每格補上 data-label (表格內容重畫時自動補)
 function labelize(t) {
