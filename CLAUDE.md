@@ -108,7 +108,7 @@
 1. 從 `state.json` 讀 session。
 2. 每第 6 次 tick 做完整同步：`_harvest` → `check_bills` → `check_peak_alerts`；其他次只打總覽頁續命。
 3. 成功時，如果檔案裡的 SESSION 沒有被別人換掉，才把 cookie 寫回 `state.json`，同時更新 `saved_at`。
-4. 逾時或網路錯誤（含 sync 失敗）時不等下一輪：60、90、120 秒後重試續命（之後每 120 秒），一成功就回到每 10 分鐘；距上次成功超過 40 分鐘就不再密集重試。重試的 log 開頭是「重試 N:」。總覽頁讀取逾時是 60 秒（`fetch_ami.OVERVIEW_TIMEOUT`）。
+4. 逾時或網路錯誤（含 sync 失敗）時不等下一輪：60、90、120 秒後重試續命（之後每 120 秒），一成功就回到每 10 分鐘；距上次成功超過 40 分鐘就不再密集重試。重試的 log 開頭是「重試 N:」。總覽頁逾時是連線 30 秒、讀取 60 秒（`fetch_ami.OVERVIEW_TIMEOUT`；TLS 握手算在連線逾時裡）。完整同步失敗時，下一個正常 tick（約 10 分鐘後）補做。
 5. 失敗（AUTH）時發 Discord「需要重新登入」，最多 3 小時發一次，訊息會附上 session 撐了多久（log 另外印出最後一次成功請求距今幾分鐘）；之後持續重試，一偵測到新的 session 就恢復。
 
 **重新登入（從 dashboard）**：`POST /api/session` → `adopt_session_value()` 用這個值打總覽頁，找得到電號才寫入 `state.json` → keeper 下一次 tick 自動接手。

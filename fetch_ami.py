@@ -42,8 +42,9 @@ HEADERS = {
 
 
 # 總覽頁 (約 75 KB) 常要 15～30 秒才回, 讀取逾時 30 秒會把慢但成功的回應切掉。
-# (連線逾時, 讀取逾時) 秒; 續命、找電號、dashboard 貼 SESSION 都用這個
-OVERVIEW_TIMEOUT = (10, 60)
+# (連線逾時, 讀取逾時) 秒; 續命、找電號、dashboard 貼 SESSION 都用這個。
+# 注意: urllib3 的 TLS 握手用的是「連線逾時」, 台電握手有時要 10 秒以上, 所以維持舊版的 30 秒。
+OVERVIEW_TIMEOUT = (30, 60)
 
 
 class AuthError(RuntimeError):
