@@ -170,30 +170,44 @@ def api_session():
 
 @app.route("/api/plug", methods=["GET", "POST"])
 def api_plug():
-    """Tapo 插座。GET ?hours=24: 最新讀數 + 功率曲線 (tapo_logger 寫的)。POST {on: true/false}: 開關插座。"""
+    """Tapo 插座。GET ?host=&hours=24: 各插座狀態 + 選定插座的最新讀數與功率曲線 (tapo_logger 寫的)。
+    POST {host, on: true/false}: 開關插座 (host 只能是 TAPO_HOST 裡的其中一顆)。"""
     if not tapo.enabled():
         return jsonify({"enabled": False})
+    hosts = tapo.hosts()
     if request.method == "POST":
-        on = (request.get_json(silent=True) or {}).get("on")
+        body = request.get_json(silent=True) or {}
+        on, host = body.get("on"), body.get("host") or (hosts[0] if len(hosts) == 1 else None)
         if not isinstance(on, bool):
             return jsonify({"ok": False, "error": "on 要是 true 或 false"}), 400
+        if host not in hosts:
+            return jsonify({"ok": False, "error": "沒有這顆插座"}), 400
         try:
-            r = tapo.set_state(on)
+            r = tapo.set_state(host, on)
         except Exception as e:  # noqa: BLE001  連不到插座、握手失敗等
             return jsonify({"ok": False, "error": f"連不到插座: {type(e).__name__}"}), 502
         con = storage.connect()
         with con:
             storage.insert_plug(con, r)
         con.close()
-        print(f"[{datetime.now():%m-%d %H:%M:%S}] 從 dashboard ({request.remote_addr}) 把插座{'打開' if on else '關掉'}", flush=True)
+        print(f"[{datetime.now():%m-%d %H:%M:%S}] 從 dashboard ({request.remote_addr}) 把插座 {r['name']} {'打開' if on else '關掉'}", flush=True)
         return jsonify({"ok": True, "latest": r})
 
     hours = min(max(request.args.get("hours", 24, type=int), 1), 24 * 31)
     since = (datetime.now() - timedelta(hours=hours)).isoformat(timespec="seconds")
     con = storage.connect()
-    latest = con.execute("SELECT * FROM plug_readings ORDER BY ts DESC LIMIT 1").fetchone()
+    plugs = []
+    for h in hosts:
+        row = con.execute("SELECT * FROM plug_readings WHERE host = ? ORDER BY ts DESC LIMIT 1", (h,)).fetchone()
+        plugs.append({"host": h, "name": row["name"] if row else h, "is_on": bool(row["is_on"]) if row else None, "row": row})
+    sel = next((p for p in plugs if p["host"] == request.args.get("host")), plugs[0])
+    latest = sel["row"]
+    if latest is None and len(hosts) == 1:   # 舊資料沒有 host 欄
+        latest = con.execute("SELECT * FROM plug_readings ORDER BY ts DESC LIMIT 1").fetchone()
+    # 曲線用名稱查: 換 IP 前 (host 是 NULL) 的同名資料也接得上
     rows = con.execute("SELECT ts, is_on, power_w, voltage_v, current_a FROM plug_readings"
-                       " WHERE ts >= ? ORDER BY ts", (since,)).fetchall()
+                       " WHERE name = ? AND ts >= ? ORDER BY ts",
+                       (latest["name"] if latest else "", since)).fetchall()
     con.close()
     # 點太多時合併成 bucket (取平均), 圖上最多約 1500 點
     bucket = max(30, hours * 3600 // 1500)
@@ -215,7 +229,8 @@ def api_plug():
     if lat:
         lat["is_on"] = bool(lat["is_on"])
         lat["age_sec"] = int((datetime.now() - datetime.fromisoformat(lat["ts"])).total_seconds())
-    return jsonify({"enabled": True, "latest": lat, "bucket_sec": bucket, "series": out})
+    return jsonify({"enabled": True, "host": sel["host"], "latest": lat, "bucket_sec": bucket, "series": out,
+                    "plugs": [{k: p[k] for k in ("host", "name", "is_on")} for p in plugs]})
 
 
 @app.route("/api/version")

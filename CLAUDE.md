@@ -99,7 +99,7 @@
 | `ebill.py` / `bills.py` | 帳單明細頁解析、`bills` 資料表、`due()` 判斷何時該抓帳單；`bills.py` 也能解析 PDF（`bill_text.py` 需要 pypdf，只在 Mac 上用） |
 | `alerts.py` | 尖峰充電事件（`events()`）、`settings.json`（門檻）、`alerts_sent` 資料表（避免重複通知） |
 | `meters.py` | 從 `.env` 的 `AMI_METERS` 讀電號、名稱、電價種類 |
-| `tapo.py` / `tapo_logger.py` | Tapo 智慧插座（P110M）：python-kasa 本地協定（KLAP）讀功率／電壓／電流、開關；`tapo_logger.py` 每 30 秒寫入 `plug_readings`。`/api/plug` GET 讀數與曲線、POST `{on}` 開關 |
+| `tapo.py` / `tapo_logger.py` | Tapo 智慧插座（P110M，可多顆，`TAPO_HOST` 用逗號分隔）：python-kasa 本地協定（KLAP）讀功率／電壓／電流、開關；`tapo_logger.py` 每 30 秒寫入 `plug_readings`。`/api/plug` GET 各插座狀態與選定插座的讀數、曲線（`?host=`），POST `{host, on}` 開關 |
 | `version.py` | `VERSION`、`build_time()`（容器裡由 `AMI_BUILD_TIME` 帶入） |
 | Mac 工具 | `login.py`（Playwright 加真的 Chrome）、`backfill.py`（`--meter`、`--gaps`）、`verify_bills.py`；`debug_login.py`、`explore.py`、`show_session.py` 是早期探索網站時用的 |
 
