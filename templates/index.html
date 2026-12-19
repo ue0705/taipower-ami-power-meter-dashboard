@@ -451,12 +451,12 @@ const THEMES = {
            grid:'#22342a', tick:'#9bb2a5', legend:'#9bb2a5', weekBand:'rgba(231,240,234,0.035)', weekLine:'rgba(155,178,165,0.45)',
            weekLabel:'#9bb2a5', weekendBg:'#1b2c22', weekendText:'#5cc27f',
            holidayBg:'rgba(255,197,46,0.14)', holidayText:'#ffc52e',
-           peakBg:'#2e1f1b', offBg:'rgba(19,168,141,0.06)', peakText:'#ec5a3e', offText:'#13a88d', threshold:'#ffc52e', ink:'#e7f0ea' },
+           peakBg:'#2e1f1b', offBg:'rgba(19,168,141,0.06)', peakText:'#ec5a3e', offText:'#13a88d', threshold:'#ffc52e', ink:'#e7f0ea', pub:'#c08cf0' },
   light: { off:'#008a74', peak:'#c8371e', ym:'#3c63c9',
            grid:'#e3ece2', tick:'#4b6255', legend:'#4b6255', weekBand:'rgba(16,38,28,0.03)', weekLine:'rgba(75,98,85,0.45)',
            weekLabel:'#4b6255', weekendBg:'#e8f1e5', weekendText:'#1d7a3c',
            holidayBg:'rgba(255,197,46,0.22)', holidayText:'#9a6a00',
-           peakBg:'#fbe9e5', offBg:'rgba(0,138,116,0.045)', peakText:'#c8371e', offText:'#008a74', threshold:'#b07800', ink:'#10261c' },
+           peakBg:'#fbe9e5', offBg:'rgba(0,138,116,0.045)', peakText:'#c8371e', offText:'#008a74', threshold:'#b07800', ink:'#10261c', pub:'#8a4fc7' },
 };
 let T = THEMES[document.documentElement.dataset.theme] || THEMES.dark;
 C.grid = T.grid; C.tick = T.tick; C.off = T.off; C.peak = T.peak; C.ym = T.ym;
@@ -807,7 +807,8 @@ function diffCls(d, base) {
   const p = Math.abs(d) / (base || 1);
   return p < 0.005 ? 'diff-ok' : p < 0.03 ? 'diff-warn' : 'diff-bad';
 }
-// 圖表: 舊 → 新; 長條 = 帳單度數 (二段式分尖/離峰), 折線 = 應繳總額、帳單流動電費、AMI 估算
+// 圖表: 舊 → 新; 長條 = 帳單度數 (二段式分尖/離峰), 折線 = 應繳總額、帳單流動電費、公設、AMI 估算
+// 公設只在有分攤的期別畫點 (林口偶數月才有), 其他期別留空、線直接連過去
 function renderBillChart(rows, tou) {
   const R = [...rows].reverse();
   const labels = R.map(b => `${b.period.slice(0,3)}/${b.period.slice(3)}`);
@@ -819,6 +820,7 @@ function renderBillChart(rows, tou) {
                   : [bar('帳單度數', R.map(b => b.kwh_total), C.ym)]).concat([
     line('應繳總額', R.map(b => b.total), T.ink),
     line('帳單流動電費', R.map(b => b.energy_fee), T.threshold),
+    line('公設', R.map(b => b.public_fee ? b.public_fee : null), T.pub),
     line('AMI 估算', R.map(b => b.ami && b.ami.coverage >= 0.99 ? b.ami.energy_fee : null), T.tick, [6, 4]),
   ]);
   if (chartBills) chartBills.destroy();
@@ -827,7 +829,15 @@ function renderBillChart(rows, tou) {
     options: {
       responsive:true, maintainAspectRatio:false,
       plugins:{ legend:{labels:{color:T.legend}}, tooltip:{mode:'index', intersect:false,
-        callbacks:{ label: c => `${c.dataset.label}: ${c.dataset.yAxisID === 'y2' ? 'NT$ ' + money(c.raw) : fmt(c.raw, 0) + ' 度'}` }} },
+        callbacks:{ label: c => `${c.dataset.label}: ${c.dataset.yAxisID === 'y2' ? 'NT$ ' + money(c.raw) : fmt(c.raw, 0) + ' 度'}`,
+          footer: items => {
+            const b = R[items[0]?.dataIndex]; if (!b) return '';
+            const parts = [`流動 ${fmt(b.energy_fee, 1)}`];
+            if (b.basic_fee) parts.push(`基本 ${money(b.basic_fee)}`);
+            if (b.public_fee) parts.push(`公設 ${money(b.public_fee)}`);
+            for (const x of [b.reward, b.ebill_disc]) if (x) parts.push(`優惠 ${money(x)}`);
+            return `${parts.join(' + ').replace(/\+ 優惠 -/g, '− 優惠 ')} ≈ 應繳 ${money(b.total)}`;
+          } }} },
       interaction:{ mode:'index', intersect:false },
       scales:{ x:{stacked:true, ticks:{color:C.tick, maxTicksLimit:16}, grid:{color:C.grid}},
                y:{stacked:true, beginAtZero:true, ticks:{color:C.tick}, grid:{color:C.grid}, title:{display:true, text:'度 (kWh)', color:C.tick}},
