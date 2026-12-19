@@ -314,6 +314,7 @@
   <section class="card full" id="sec-plug" hidden>
     <h2 id="plugTitle">🔌 插座</h2>
     <div class="row">
+      <label class="ctrl" id="plugSelWrap" hidden>插座 <select id="plugSel"></select></label>
       <span class="pill" id="plugState">-</span>
       <button class="primary" id="plugBtn">-</button>
       <label class="ctrl">範圍
@@ -943,11 +944,16 @@ q('sessSave').addEventListener('click', async () => {
 });
 
 // ---------- Tapo 插座 ----------
-let plugOn = null;
+let plugOn = null, plugHost = localStorage.getItem('plugHost') || '';
 async function loadPlug() {
-  const r = await api(`/api/plug?hours=${q('plugHours').value}`);
+  const r = await api(`/api/plug?hours=${q('plugHours').value}&host=${encodeURIComponent(plugHost)}`);
   q('sec-plug').hidden = q('navPlug').hidden = !r.enabled;
   if (!r.enabled) return;
+  plugHost = r.host;
+  // 多顆插座: 下拉選單 (名稱後面附開/關)
+  q('plugSelWrap').hidden = r.plugs.length < 2;
+  q('plugSel').innerHTML = r.plugs.map(p => `<option value="${p.host}">${p.name}${p.is_on == null ? '' : p.is_on ? '（開）' : '（關）'}</option>`).join('');
+  q('plugSel').value = plugHost;
   const L = r.latest;
   if (!L) { q('plugMsg').textContent = '還沒有讀數 (ami-tapo 啟動後約 30 秒會有第一筆)'; return; }
   plugOn = L.is_on;
@@ -986,13 +992,13 @@ async function loadPlug() {
   chartPlug.update('none');
 }
 q('plugHours').addEventListener('change', loadPlug);
+q('plugSel').addEventListener('change', () => { plugHost = q('plugSel').value; localStorage.setItem('plugHost', plugHost); loadPlug(); });
 q('plugBtn').addEventListener('click', async () => {
   if (plugOn == null) return;
   const want = !plugOn;
-  if (!want && !confirm('確定要關掉插座？')) return;
   q('plugBtn').disabled = true; q('plugMsg').textContent = want ? '打開中…' : '關掉中…';
   try {
-    const r = await fetch('/api/plug', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({on: want})});
+    const r = await fetch('/api/plug', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({host: plugHost, on: want})});
     const j = await r.json();
     if (!j.ok) q('plugMsg').innerHTML = `<span class="bad">✗ ${j.error}</span>`;
     else await loadPlug();

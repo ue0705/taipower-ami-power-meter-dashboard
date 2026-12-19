@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS plug_readings (   -- Tapo 智慧插座 (tapo_logger.p
     current_a  REAL,
     today_kwh  REAL,             -- 插座自己算的今日累計
     month_kwh  REAL,             -- 插座自己算的本月累計
+    host       TEXT,             -- 插座 IP (多顆插座時用來對應開關; 舊資料是 NULL)
     PRIMARY KEY (name, ts)
 );
 
@@ -81,6 +82,9 @@ def connect() -> sqlite3.Connection:
     con.execute("PRAGMA synchronous=NORMAL")
     con.execute("PRAGMA busy_timeout=30000")
     con.executescript(SCHEMA)
+    if "host" not in {r[1] for r in con.execute("PRAGMA table_info(plug_readings)")}:
+        con.execute("ALTER TABLE plug_readings ADD COLUMN host TEXT")   # v1.0.34 前建的表
+    con.execute("CREATE INDEX IF NOT EXISTS idx_plug_host ON plug_readings(host, ts)")
     con.row_factory = sqlite3.Row
     return con
 
@@ -152,8 +156,8 @@ def log_sync(con: sqlite3.Connection, started: str, finished: str, ok: bool, not
 
 def insert_plug(con: sqlite3.Connection, r: dict) -> None:
     con.execute(
-        "INSERT OR REPLACE INTO plug_readings (name, ts, is_on, power_w, voltage_v, current_a, today_kwh, month_kwh)"
-        " VALUES (?,?,?,?,?,?,?,?)",
+        "INSERT OR REPLACE INTO plug_readings (name, ts, is_on, power_w, voltage_v, current_a, today_kwh, month_kwh, host)"
+        " VALUES (?,?,?,?,?,?,?,?,?)",
         (r["name"], r["ts"], 1 if r["is_on"] else 0, r["power_w"], r["voltage_v"],
-         r["current_a"], r["today_kwh"], r["month_kwh"]),
+         r["current_a"], r["today_kwh"], r["month_kwh"], r.get("host")),
     )
