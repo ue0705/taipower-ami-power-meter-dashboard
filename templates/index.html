@@ -388,6 +388,9 @@
       <label class="ctrl">顯示
         <select id="billView"><option value="chart">圖表</option><option value="table">列表</option></select>
       </label>
+      <label class="ctrl">範圍
+        <select id="billRange"><option value="1">近 1 年</option><option value="2">近 2 年</option><option value="all">全部</option></select>
+      </label>
       <span class="legend">一列 (一點) = 一期帳單：林口 (二段式) 每月抄表、陽明山 (累進) 每兩個月抄表 ・
         「費率重算」= 帳單度數 × 反推費率；「AMI 估算」= 本機 15 分鐘資料 × 費率 (國定假日算離峰)</span>
     </div>
@@ -816,7 +819,10 @@ function renderBillChart(rows, tou) {
     borderRadius:5, stack:'kwh', yAxisID:'y', order:2 });
   const line = (label, data, color, dash) => ({ type:'line', label, data, borderColor:color, backgroundColor:color,
     borderWidth:2, borderDash:dash || [], pointRadius:3, tension:0.25, spanGaps:true, yAxisID:'y2', order:1 });
+  // 二段式電號早期 (109/10 以前) 是累進電價, 帳單只有總度數 -> 另畫一段「總度數」
+  const flat = R.map(b => b.kwh_peak == null ? b.kwh_total : null);
   const ds = (tou ? [bar('尖峰度數', R.map(b => b.kwh_peak), C.peak), bar('離峰度數', R.map(b => b.kwh_off), C.off)]
+                    .concat(flat.some(v => v != null) ? [bar('總度數 (累進期)', flat, C.ym)] : [])
                   : [bar('帳單度數', R.map(b => b.kwh_total), C.ym)]).concat([
     line('應繳總額', R.map(b => b.total), T.ink),
     line('帳單流動電費', R.map(b => b.energy_fee), T.threshold),
@@ -848,7 +854,9 @@ function renderBillChart(rows, tou) {
 
 function renderBills() {
   const name = q('billMeter').value;
-  const rows = BILLS[name] || [];
+  const range = q('billRange').value;
+  const since = new Date(); since.setFullYear(since.getFullYear() - Number(range));
+  const rows = (BILLS[name] || []).filter(b => range === 'all' || b.end >= localDate(since));
   const chart = q('billView').value === 'chart';
   q('billTblWrap').hidden = chart; q('billChartWrap').hidden = !chart;
   if (chart) { renderBillChart(rows, rows[0]?.tariff === 'tou2'); return; }
@@ -1038,6 +1046,8 @@ q('dateSel').addEventListener('change', load15);
 q('aggSel').addEventListener('change', load15);
 q('billMeter').addEventListener('change', renderBills);
 q('billView').value = localStorage.getItem('billView') || 'chart';
+q('billRange').value = localStorage.getItem('billRange') || '2';
+q('billRange').addEventListener('change', () => { localStorage.setItem('billRange', q('billRange').value); renderBills(); });
 q('billView').addEventListener('change', () => { localStorage.setItem('billView', q('billView').value); renderBills(); });
 q('syncBtn').addEventListener('click', async () => {
   q('syncBtn').disabled = true; q('syncBtn').textContent = '同步中…';
