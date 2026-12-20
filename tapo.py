@@ -9,6 +9,8 @@
   TAPO_PASSWORD   Tapo 密碼
   TAPO_NAME       顯示名稱 (選填, 只在單顆插座時有效; 預設用 Tapo App 裡的名稱)
   多顆插座共用同一組 Tapo 帳密。
+  TAPO_GUARD      必須常開的插座 IP (逗號分隔; 例如冰箱、NAS)。關掉時要輸入 GUARD_PHRASE 才會執行
+                  (前端和 API 都會檢查)。
 
 注意: 插座回傳的資料裡有 Matter 配對碼, 這裡只挑需要的欄位, 不會寫進 log 或資料庫。
 """
@@ -26,10 +28,15 @@ except ImportError:
     pass
 
 TIMEOUT = 10          # 秒; 連線 + 握手 + 查詢
+GUARD_PHRASE = "yes pls off"
 
 
 def hosts() -> list[str]:
     return [h.strip() for h in os.getenv("TAPO_HOST", "").split(",") if h.strip()]
+
+
+def guarded() -> set[str]:
+    return {h.strip() for h in os.getenv("TAPO_GUARD", "").split(",") if h.strip()}
 
 
 def enabled() -> bool:

@@ -75,7 +75,7 @@ dashboard 的「尖峰充電警示」用每小時用電量來判斷：在計費�
 - **Session 管理**：在任何一台電腦登入台電後，把 SESSION 貼到 dashboard 就能接手，不需要回到伺服器前操作。
 - **Discord 通知**：session 失效、新帳單、尖峰警示都會通知。
 - **Tapo 智慧插座**（選用，例如 P110M）：每 30 秒記錄功率、電壓、電流和今日／本月度數，dashboard 上可以看曲線和開關插座。只走區網本地協定，不經過雲端。
-  - 設定：在 NAS 的 `.env` 加上 `TAPO_HOST`（插座 IP，多顆用逗號分隔）、`TAPO_USERNAME`、`TAPO_PASSWORD`（Tapo 帳密）；沒設定時這張卡片不會出現。
+  - 設定：在 NAS 的 `.env` 加上 `TAPO_HOST`（插座 IP，多顆用逗號分隔；不能斷電的插座另外列在 `TAPO_GUARD`，關掉時要輸入 `yes pls off`）、`TAPO_USERNAME`、`TAPO_PASSWORD`（Tapo 帳密）；沒設定時這張卡片不會出現。
   - 新韌體要先在 Tapo App 打開「第三方相容性」，不然本地協定連不上。
   - dashboard 沒有登入，區網內任何人都能按開關。
 
@@ -298,7 +298,7 @@ With a threshold of 2 kWh/h, the past year had **36 events and 300 kWh** used at
 
 - **Session handover**: log in to Taipower on any computer, then paste the SESSION cookie into the dashboard. No need to touch the server.
 - **Discord notifications**: session expiry, new bills and peak alerts.
-- **Tapo smart plug** (optional, e.g. P110M): logs power, voltage, current and today/month kWh every 30 seconds; the dashboard shows a chart and an on/off button. LAN-only local protocol, no cloud. Set `TAPO_HOST` (comma-separated for several plugs), `TAPO_USERNAME` and `TAPO_PASSWORD` in the NAS `.env`, and enable "Third-Party Compatibility" in the Tapo app on newer firmware.
+- **Tapo smart plug** (optional, e.g. P110M): logs power, voltage, current and today/month kWh every 30 seconds; the dashboard shows a chart and an on/off button. LAN-only local protocol, no cloud. Set `TAPO_HOST` (comma-separated for several plugs; list must-stay-on plugs in `TAPO_GUARD`, which then need the phrase `yes pls off` to switch off), `TAPO_USERNAME` and `TAPO_PASSWORD` in the NAS `.env`, and enable "Third-Party Compatibility" in the Tapo app on newer firmware.
 
 ## Deployment
 
