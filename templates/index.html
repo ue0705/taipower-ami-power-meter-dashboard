@@ -149,6 +149,22 @@
           font-weight: 700; font-size: 14px; background: var(--soft); border: 1px solid var(--rule); color: var(--mut); }
   .pill.on { background: var(--off); border-color: var(--off); color: #fff; }
   .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .plugGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; margin-top: 14px; }
+  .plugCard { background: var(--soft); border: 1px solid var(--rule); border-radius: 14px; padding: 12px 14px; }
+  .plugCard .hd { display: flex; align-items: center; gap: 8px; }
+  .plugCard .hd b { font-size: 15px; flex: 1; }
+  .plugCard .tag { font-size: 11px; color: var(--mut); border: 1px solid var(--rule); border-radius: 10px; padding: 1px 7px; }
+  .plugCard .pill { min-height: 24px; padding: 0 10px; font-size: 12px; }
+  .plugCard button { padding: 4px 12px; font-size: 13px; }
+  .plugCard .w { font-size: 26px; font-weight: 700; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .plugCard .w .unit, .plugCard .meta { font-size: 12px; color: var(--mut); font-weight: 500; }
+  .plugCard .w .unit { margin-left: 3px; }
+  .plugCard .cv { position: relative; height: 120px; margin-top: 6px; }
+  .plugSw { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+  .plugSw > div { display: flex; align-items: center; gap: 8px; background: var(--soft); border: 1px solid var(--rule);
+                  border-radius: 14px; padding: 8px 12px; }
+  .plugSw .pill { min-height: 24px; padding: 0 10px; font-size: 12px; }
+  .plugSw button { padding: 4px 12px; font-size: 13px; }
   .kpi > div { background: var(--soft); border: 1px solid var(--rule); border-radius: 14px; padding: 12px 16px; }
   .kpi .label { font-size: 12px; color: var(--mut); font-weight: 500; }
   .kpi .value { font-size: 22px; font-weight: 700; margin-top: 2px; }
@@ -312,19 +328,16 @@
   </section>
 
   <section class="card full" id="sec-plug" hidden>
-    <h2 id="plugTitle">🔌 插座</h2>
+    <h2>🔌 插座</h2>
     <div class="row">
-      <label class="ctrl" id="plugSelWrap" hidden>插座 <select id="plugSel"></select></label>
-      <span class="pill" id="plugState">-</span>
-      <button class="primary" id="plugBtn">-</button>
       <label class="ctrl">範圍
         <select id="plugHours"><option value="6">6 小時</option><option value="24" selected>24 小時</option>
           <option value="168">7 天</option><option value="720">30 天</option></select>
       </label>
-      <span class="legend" id="plugMsg"></span>
+      <span class="legend" id="plugMsg">每 30 秒更新；「常開」的插座要關掉時，必須輸入確認字句</span>
     </div>
-    <div class="kpi" id="plugKpi"></div>
-    <canvas id="chartPlug" style="margin-top:14px;"></canvas>
+    <div class="plugGrid" id="plugGrid"></div>
+    <div class="plugSw" id="plugSw"></div>
   </section>
 
   <section class="card full" id="sec-daily">
@@ -469,7 +482,7 @@ const AXES = (ytitle) => ({
   y: { stacked:true, ticks:{color:C.tick}, grid:{color:C.grid}, title:{display:true, text:ytitle, color:C.tick} },
 });
 
-let chartDaily, chart15, chartPlug, chartBills;
+let chartDaily, chart15, chartBills;
 
 // ---------- 本期估算 ----------
 async function loadCycle() {
@@ -944,67 +957,92 @@ q('sessSave').addEventListener('click', async () => {
 });
 
 // ---------- Tapo 插座 ----------
-let plugOn = null, plugHost = localStorage.getItem('plugHost') || '';
+// 有電力計量的插座各一張卡片 (數字 + 功率小圖, 同時顯示); 只有開關的 (HS103 等) 排成一列按鈕。
+// 「常開」(TAPO_GUARD) 的插座關掉前要輸入確認字句, API 也會檢查。
+const plugCharts = {};
+let PLUGS = [], plugKey = '', plugPhrase = 'yes pls off';
+const escHtml = t => String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const plugName = p => p.name.replace(/^M-/, '');
 async function loadPlug() {
-  const r = await api(`/api/plug?hours=${q('plugHours').value}&host=${encodeURIComponent(plugHost)}`);
+  const r = await api(`/api/plug?hours=${q('plugHours').value}`);
   q('sec-plug').hidden = q('navPlug').hidden = !r.enabled;
   if (!r.enabled) return;
-  plugHost = r.host;
-  // 多顆插座: 下拉選單 (名稱後面附開/關)
-  q('plugSelWrap').hidden = r.plugs.length < 2;
-  q('plugSel').innerHTML = r.plugs.map(p => `<option value="${p.host}">${p.name}${p.is_on == null ? '' : p.is_on ? '（開）' : '（關）'}</option>`).join('');
-  q('plugSel').value = plugHost;
-  const L = r.latest;
-  if (!L) { q('plugMsg').textContent = '還沒有讀數 (ami-tapo 啟動後約 30 秒會有第一筆)'; return; }
-  plugOn = L.is_on;
-  q('plugTitle').textContent = `🔌 ${L.name}`;
-  q('plugState').textContent = L.is_on ? '開' : '關';
-  q('plugState').classList.toggle('on', L.is_on);
-  q('plugBtn').textContent = L.is_on ? '關掉' : '打開';
-  const stale = L.age_sec > 180;
-  q('plugMsg').innerHTML = `更新於 ${L.ts.slice(5,16).replace('T',' ')}` +
-    (stale ? ` ・ <span class="bad">已 ${Math.round(L.age_sec/60)} 分鐘沒有新讀數，插座可能離線</span>` : '');
-  const k = (label, v, unit, d) => `<div><div class="label">${label}</div><div class="value num">${fmt(v, d)}<span class="unit">${unit}</span></div></div>`;
-  q('plugKpi').innerHTML = k('功率', L.power_w, 'W', 1) + k('電壓', L.voltage_v, 'V', 1) +
-    k('電流', L.current_a, 'A', 3) + k('今日 / 本月', L.today_kwh, `kWh ・ 本月 ${fmt(L.month_kwh, 2)} kWh`, 3);
-  const long = r.bucket_sec >= 3600 / 2;
-  const lbl = r.series.map(p => long ? p.ts.slice(5,16).replace('T',' ') : p.ts.slice(11,16));
-  if (!chartPlug) {
-    chartPlug = new Chart(q('chartPlug'), {
-      type: 'line',
-      data: { labels: [], datasets: [
-        { label:'功率 (W)', data:[], borderColor:C.off, backgroundColor:C.off + '33', fill:true, tension:0.2, pointRadius:0, borderWidth:2, yAxisID:'y' },
-        { label:'電壓 (V)', data:[], borderColor:C.ym, backgroundColor:C.ym, tension:0.2, pointRadius:0, borderWidth:1.5, yAxisID:'y2' },
-      ] },
-      options: {
-        responsive:true, maintainAspectRatio:false, animation:false,
-        plugins:{ legend:{labels:{color:T.legend}}, tooltip:{mode:'index', intersect:false} },
-        interaction:{ mode:'index', intersect:false },
-        scales:{ x:{ticks:{color:C.tick, maxTicksLimit:12}, grid:{color:C.grid}},
-                 y:{beginAtZero:true, ticks:{color:C.tick}, grid:{color:C.grid}, title:{display:true, text:'W', color:C.tick}},
-                 y2:{position:'right', ticks:{color:C.tick}, grid:{display:false}, title:{display:true, text:'V', color:C.tick}} }
-      },
-    });
+  plugPhrase = r.guard_phrase;
+  // 常開的排前面, 再來是其他有計量的; 純開關另外一列
+  const meter = r.plugs.filter(p => p.energy).sort((a, b) => b.guard - a.guard);
+  const sw = r.plugs.filter(p => !p.energy);
+  PLUGS = r.plugs;
+  const key = meter.map(p => p.host).join() + '|' + sw.map(p => p.host).join();
+  if (key !== plugKey) {                 // 插座組合變了才重建卡片
+    plugKey = key;
+    Object.values(plugCharts).forEach(c => c.destroy());
+    Object.keys(plugCharts).forEach(k => delete plugCharts[k]);
+    q('plugGrid').innerHTML = meter.map(p => `
+      <div class="plugCard" data-host="${escHtml(p.host)}">
+        <div class="hd"><b></b>${p.guard ? '<span class="tag">常開</span>' : ''}<span class="pill"></span><button></button></div>
+        <div class="w"></div><div class="meta"></div>
+        <div class="cv"><canvas></canvas></div>
+      </div>`).join('');
+    q('plugSw').innerHTML = sw.map(p => `<div data-host="${escHtml(p.host)}"><b></b><span class="pill"></span><button></button></div>`).join('');
+    document.querySelectorAll('#sec-plug [data-host] button').forEach(btn =>
+      btn.addEventListener('click', () => togglePlug(btn.closest('[data-host]').dataset.host, btn)));
   }
-  chartPlug.data.labels = lbl;
-  chartPlug.data.datasets[0].data = r.series.map(p => p.power_w);
-  chartPlug.data.datasets[1].data = r.series.map(p => p.voltage_v);
-  chartPlug.update('none');
+  const long = r.bucket_sec >= 1800;
+  for (const p of r.plugs) {
+    const el = document.querySelector(`#sec-plug [data-host="${CSS.escape(p.host)}"]`);
+    if (!el) continue;
+    const L = p.latest, on = L?.is_on;
+    el.querySelector('b').textContent = plugName(p);
+    const pill = el.querySelector('.pill');
+    const stale = !L || L.age_sec > 180;
+    pill.textContent = !L ? '無資料' : stale ? '離線' : on ? '開' : '關';
+    pill.classList.toggle('on', !!on && !stale);
+    const btn = el.querySelector('button');
+    btn.textContent = on ? '關掉' : '打開';
+    btn.disabled = !L;
+    btn.className = on ? '' : 'primary';
+    if (!p.energy) continue;
+    el.querySelector('.w').innerHTML = `${fmt(L?.power_w, 1)}<span class="unit">W</span>`;
+    el.querySelector('.meta').innerHTML = (L ? `${fmt(L.voltage_v, 1)} V ・ ${fmt(L.current_a, 3)} A ・ 今日 ${fmt(L.today_kwh, 2)} kWh ・ 本月 ${fmt(L.month_kwh, 1)} kWh` : '') +
+      (L && stale ? ` ・ <span class="bad">${Math.round(L.age_sec / 60)} 分鐘沒有新讀數</span>` : '');
+    const lbl = p.series.map(s => long ? s[0].slice(5, 16).replace('T', ' ') : s[0].slice(11, 16));
+    let ch = plugCharts[p.host];
+    if (!ch) {
+      ch = plugCharts[p.host] = new Chart(el.querySelector('canvas'), {
+        type: 'line',
+        data: { labels: [], datasets: [{ label: '功率 (W)', data: [], borderColor: C.off, backgroundColor: C.off + '33',
+                                         fill: true, tension: 0.2, pointRadius: 0, borderWidth: 1.5 }] },
+        options: { responsive: true, maintainAspectRatio: false, animation: false,
+          plugins: { legend: { display: false }, tooltip: { mode: 'index', intersect: false } },
+          interaction: { mode: 'index', intersect: false },
+          scales: { x: { ticks: { color: C.tick, maxTicksLimit: 5, maxRotation: 0 }, grid: { display: false } },
+                    y: { beginAtZero: true, ticks: { color: C.tick, maxTicksLimit: 4 }, grid: { color: C.grid } } } },
+      });
+    }
+    ch.data.labels = lbl;
+    ch.data.datasets[0].data = p.series.map(s => s[1]);
+    ch.update('none');
+  }
+}
+async function togglePlug(host, btn) {
+  const p = PLUGS.find(x => x.host === host);
+  if (!p?.latest) return;
+  const want = !p.latest.is_on;
+  let confirmText;
+  if (!want && p.guard) {
+    confirmText = prompt(`「${plugName(p)}」必須常開。\n真的要關掉，請輸入：${plugPhrase}`);
+    if (confirmText !== plugPhrase) { if (confirmText != null) alert('字句不符，沒有關掉。'); return; }
+  }
+  btn.disabled = true; btn.textContent = want ? '打開中…' : '關掉中…';
+  try {
+    const r = await fetch('/api/plug', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                        body: JSON.stringify({host, on: want, confirm: confirmText})});
+    const j = await r.json();
+    if (!j.ok) q('plugMsg').innerHTML = `<span class="bad">✗ ${escHtml(plugName(p))}：${escHtml(j.error)}</span>`;
+  } catch (e) { q('plugMsg').innerHTML = `<span class="bad">✗ ${escHtml(e)}</span>`; }
+  await loadPlug();
 }
 q('plugHours').addEventListener('change', loadPlug);
-q('plugSel').addEventListener('change', () => { plugHost = q('plugSel').value; localStorage.setItem('plugHost', plugHost); loadPlug(); });
-q('plugBtn').addEventListener('click', async () => {
-  if (plugOn == null) return;
-  const want = !plugOn;
-  q('plugBtn').disabled = true; q('plugMsg').textContent = want ? '打開中…' : '關掉中…';
-  try {
-    const r = await fetch('/api/plug', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({host: plugHost, on: want})});
-    const j = await r.json();
-    if (!j.ok) q('plugMsg').innerHTML = `<span class="bad">✗ ${j.error}</span>`;
-    else await loadPlug();
-  } catch (e) { q('plugMsg').innerHTML = `<span class="bad">✗ ${e}</span>`; }
-  finally { q('plugBtn').disabled = false; }
-});
 
 // ---------- 主題 (日間 / 夜色) ----------
 function recolorChart(ch) {
@@ -1033,9 +1071,9 @@ function setTheme(name) {
   const prev = {...C};
   T = THEMES[name] || THEMES.dark; C.grid = T.grid; C.tick = T.tick; C.off = T.off; C.peak = T.peak; C.ym = T.ym;
   const map = {[prev.off]: C.off, [prev.peak]: C.peak, [prev.ym]: C.ym};
-  swapSeries(chartDaily, map); swapSeries(chart15, map); swapSeries(chartPlug, map);
+  swapSeries(chartDaily, map); swapSeries(chart15, map); Object.values(plugCharts).forEach(ch => swapSeries(ch, map));
   q('themeSel').value = name;
-  recolorChart(chartDaily); recolorChart(chart15); recolorChart(chartPlug);
+  recolorChart(chartDaily); recolorChart(chart15); Object.values(plugCharts).forEach(recolorChart);
   if (q('billView').value === 'chart' && BILLS) renderBills();   // 帳單圖的折線顏色跟主題走, 直接重畫
 }
 q('themeSel').value = document.documentElement.dataset.theme;

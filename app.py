@@ -170,11 +170,12 @@ def api_session():
 
 @app.route("/api/plug", methods=["GET", "POST"])
 def api_plug():
-    """Tapo 插座。GET ?host=&hours=24: 各插座狀態 + 選定插座的最新讀數與功率曲線 (tapo_logger 寫的)。
-    POST {host, on: true/false}: 開關插座 (host 只能是 TAPO_HOST 裡的其中一顆)。"""
+    """Tapo 插座。
+    GET ?hours=24: 每顆插座的最新讀數 + 功率曲線 (tapo_logger 寫的; 48 小時內用原始讀數, 更早用 plug_15min)。
+    POST {host, on, confirm}: 開關插座。host 只能是 TAPO_HOST 裡的; TAPO_GUARD 的插座要關掉時 confirm 必須是 GUARD_PHRASE。"""
     if not tapo.enabled():
         return jsonify({"enabled": False})
-    hosts = tapo.hosts()
+    hosts, guard = tapo.hosts(), tapo.guarded()
     if request.method == "POST":
         body = request.get_json(silent=True) or {}
         on, host = body.get("on"), body.get("host") or (hosts[0] if len(hosts) == 1 else None)
@@ -182,6 +183,8 @@ def api_plug():
             return jsonify({"ok": False, "error": "on 要是 true 或 false"}), 400
         if host not in hosts:
             return jsonify({"ok": False, "error": "沒有這顆插座"}), 400
+        if not on and host in guard and body.get("confirm") != tapo.GUARD_PHRASE:
+            return jsonify({"ok": False, "error": f"這顆必須常開; 要關掉請輸入「{tapo.GUARD_PHRASE}」"}), 403
         try:
             r = tapo.set_state(host, on)
         except Exception as e:  # noqa: BLE001  連不到插座、握手失敗等
@@ -194,43 +197,38 @@ def api_plug():
         return jsonify({"ok": True, "latest": r})
 
     hours = min(max(request.args.get("hours", 24, type=int), 1), 24 * 31)
-    since = (datetime.now() - timedelta(hours=hours)).isoformat(timespec="seconds")
+    now = datetime.now()
+    since = (now - timedelta(hours=hours)).isoformat(timespec="seconds")
+    bucket = max(30, hours * 3600 // 300)          # 每顆插座的小圖最多約 300 點
     con = storage.connect()
-    plugs = []
+    out = []
     for h in hosts:
-        row = con.execute("SELECT * FROM plug_readings WHERE host = ? ORDER BY ts DESC LIMIT 1", (h,)).fetchone()
-        plugs.append({"host": h, "name": row["name"] if row else h, "is_on": bool(row["is_on"]) if row else None, "row": row})
-    sel = next((p for p in plugs if p["host"] == request.args.get("host")), plugs[0])
-    latest = sel["row"]
-    if latest is None and len(hosts) == 1:   # 舊資料沒有 host 欄
-        latest = con.execute("SELECT * FROM plug_readings ORDER BY ts DESC LIMIT 1").fetchone()
-    # 曲線用名稱查: 換 IP 前 (host 是 NULL) 的同名資料也接得上
-    rows = con.execute("SELECT ts, is_on, power_w, voltage_v, current_a FROM plug_readings"
-                       " WHERE name = ? AND ts >= ? ORDER BY ts",
-                       (latest["name"] if latest else "", since)).fetchall()
+        lat = con.execute("SELECT * FROM plug_readings WHERE host = ? ORDER BY ts DESC LIMIT 1", (h,)).fetchone()
+        lat = dict(lat) if lat else None
+        p = {"host": h, "name": lat["name"] if lat else h, "guard": h in guard,
+             "energy": bool(lat and lat["power_w"] is not None), "latest": lat, "series": []}
+        if lat:
+            lat["is_on"] = bool(lat["is_on"])
+            lat["age_sec"] = int((now - datetime.fromisoformat(lat["ts"])).total_seconds())
+        if p["energy"]:
+            # 曲線用名稱查: 換 IP 前 (host 是 NULL) 的同名資料也接得上; 15 分鐘資料依筆數加權
+            rows = con.execute(
+                "SELECT ts, power_w, n FROM plug_15min WHERE name = ? AND ts >= ?"
+                " UNION ALL SELECT ts, power_w, 1 FROM plug_readings WHERE name = ? AND ts >= ? ORDER BY ts",
+                (p["name"], since, p["name"], since)).fetchall()
+            cur = None
+            for ts, pw, n in rows:
+                if pw is None:
+                    continue
+                k = int(datetime.fromisoformat(ts).timestamp()) // bucket
+                if cur is None or cur[0] != k:
+                    cur = [k, ts, 0.0, 0]
+                    p["series"].append(cur)
+                cur[2] += pw * (n or 1); cur[3] += n or 1
+            p["series"] = [[c[1], round(c[2] / c[3], 1)] for c in p["series"]]
+        out.append(p)
     con.close()
-    # 點太多時合併成 bucket (取平均), 圖上最多約 1500 點
-    bucket = max(30, hours * 3600 // 1500)
-    series, cur = [], None
-    for r in rows:
-        t = datetime.fromisoformat(r["ts"])
-        k = int(t.timestamp()) // bucket
-        if cur is None or cur["k"] != k:
-            cur = {"k": k, "ts": r["ts"], "n": 0, "p": 0.0, "v": 0.0, "a": 0.0, "nv": 0}
-            series.append(cur)
-        cur["n"] += 1
-        cur["p"] += r["power_w"] or 0
-        if r["voltage_v"] is not None:
-            cur["v"] += r["voltage_v"]; cur["a"] += r["current_a"] or 0; cur["nv"] += 1
-    out = [{"ts": c["ts"], "power_w": round(c["p"] / c["n"], 1),
-            "voltage_v": round(c["v"] / c["nv"], 1) if c["nv"] else None,
-            "current_a": round(c["a"] / c["nv"], 3) if c["nv"] else None} for c in series]
-    lat = dict(latest) if latest else None
-    if lat:
-        lat["is_on"] = bool(lat["is_on"])
-        lat["age_sec"] = int((datetime.now() - datetime.fromisoformat(lat["ts"])).total_seconds())
-    return jsonify({"enabled": True, "host": sel["host"], "latest": lat, "bucket_sec": bucket, "series": out,
-                    "plugs": [{k: p[k] for k in ("host", "name", "is_on")} for p in plugs]})
+    return jsonify({"enabled": True, "bucket_sec": bucket, "guard_phrase": tapo.GUARD_PHRASE, "plugs": out})
 
 
 @app.route("/api/version")
