@@ -99,7 +99,7 @@
 | `ebill.py` / `bills.py` | 帳單明細頁解析、`bills` 資料表、`due()` 判斷何時該抓帳單；`bills.py` 也能解析 PDF（`bill_text.py` 需要 pypdf，只在 Mac 上用） |
 | `alerts.py` | 尖峰充電事件（`events()`）、`settings.json`（門檻）、`alerts_sent` 資料表（避免重複通知） |
 | `meters.py` | 從 `.env` 的 `AMI_METERS` 讀電號、名稱、電價種類 |
-| `tapo.py` / `tapo_logger.py` | Tapo 智慧插座（P110M，可多顆，`TAPO_HOST` 用逗號分隔）：python-kasa 本地協定（KLAP）讀功率／電壓／電流、開關；`tapo_logger.py` 每 30 秒寫入 `plug_readings`。`/api/plug` GET 每顆插座的最新讀數與功率曲線，POST `{host, on, confirm}` 開關；`TAPO_GUARD` 列的「常開」插座（冰箱、冷凍、NAS、深循環電池）關掉要 `confirm` = `yes pls off`。HS103 這類沒有計量的只顯示開關。原始讀數留 48 小時，之後整理成 `plug_15min`（`storage.compact_plugs`，logger 每小時跑一次） |
+| `tapo.py` / `tapo_logger.py` | Tapo 智慧插座（P110M，可多顆，`TAPO_HOST` 用逗號分隔）：python-kasa 本地協定（KLAP）讀功率／電壓／電流、開關；`tapo_logger.py` 每 30 秒寫入 `plug_readings`。`/api/plug` GET 每顆插座的最新讀數與功率曲線，POST `{host, on, confirm}` 開關；`TAPO_GUARD` 列的「常開」插座（冰箱、冷凍、NAS、深循環電池）關掉要 `confirm` = `yes pls off`。HS103 這類沒有計量的只顯示開關。原始讀數只留 48 小時（即時功率／電壓／電流）；用電長條讀插座自己記的歷史（`get_energy_data`，與 Tapo App 同一份），logger 每 15 分鐘存進 `plug_energy`（每小時留 3 天、每日與每月永久）。dashboard 範圍是天／月／年＝最近 24 小時／30 天／12 個月（往回推，不是日曆期間） |
 | `version.py` | `VERSION`、`build_time()`（容器裡由 `AMI_BUILD_TIME` 帶入） |
 | Mac 工具 | `login.py`（Playwright 加真的 Chrome）、`backfill.py`（`--meter`、`--gaps`）、`verify_bills.py`；`debug_login.py`、`explore.py`、`show_session.py` 是早期探索網站時用的 |
 
@@ -176,7 +176,7 @@
 - 累進電價的高級距費率還沒驗證。
 - dashboard 沒有登入驗證（只在區網用）；SESSION 欄任何人都能寫入，但讀不到內容，無效的值也會被拒絕。Tapo 插座的開關按鈕也是區網內任何人都能按。
 - Tapo 插座要開「第三方相容性」才能用 KLAP（新韌體預設的 TPAP 加密 python-kasa 0.13 不支援）；KLAP 走 HTTP、握手可被側錄後離線猜密碼，所以 Tapo 密碼要夠強。插座回傳資料含 Matter 配對碼，不可寫進 log 或資料庫。
-- `plug_readings` 每 30 秒一筆、只留 48 小時；更早的整理成 `plug_15min`（8 顆插座一年約 28 萬筆）。
+- `plug_readings` 每 30 秒一筆、只留 48 小時；長期只存 `plug_energy` 的每日／每月用電（一年幾千筆）。插座本身每日歷史約只保留 90 天，所以 logger 要持續跑才不會漏。
 - **常開插座（冰箱、冷凍、NAS、深循環電池）絕對不要拿來測試開關**；`tapo_logger.py` 只讀取，不送開關指令。
 - Flask 用的是開發用伺服器；只在家用區網、使用量很小，目前可以接受。
 - NAS 的 SSH 只能在區網使用，不可以轉發到外網；SSH 私鑰建議設定密語。

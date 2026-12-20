@@ -171,7 +171,7 @@ def api_session():
 @app.route("/api/plug", methods=["GET", "POST"])
 def api_plug():
     """Tapo 插座。
-    GET ?hours=24: 每顆插座的最新讀數 + 功率曲線 (tapo_logger 寫的; 48 小時內用原始讀數, 更早用 plug_15min)。
+    GET ?view=day|month|year: 每顆插座的最新讀數 + 用電長條 (插座自己記的歷史: 最近 24 小時/30 天/12 個月)。
     POST {host, on, confirm}: 開關插座。host 只能是 TAPO_HOST 裡的; TAPO_GUARD 的插座要關掉時 confirm 必須是 GUARD_PHRASE。"""
     if not tapo.enabled():
         return jsonify({"enabled": False})
@@ -196,39 +196,41 @@ def api_plug():
         print(f"[{datetime.now():%m-%d %H:%M:%S}] 從 dashboard ({request.remote_addr}) 把插座 {r['name']} {'打開' if on else '關掉'}", flush=True)
         return jsonify({"ok": True, "latest": r})
 
-    hours = min(max(request.args.get("hours", 24, type=int), 1), 24 * 31)
+    view = request.args.get("view", "day")
     now = datetime.now()
-    since = (now - timedelta(hours=hours)).isoformat(timespec="seconds")
-    bucket = max(30, hours * 3600 // 300)          # 每顆插座的小圖最多約 300 點
+    # 範圍一律從現在往回推: 天 = 最近 24 小時、月 = 最近 30 天、年 = 最近 12 個月 (含目前這一格)
+    if view == "year":
+        unit = "month"
+        keys = []
+        y, m = now.year, now.month
+        for _ in range(12):
+            keys.append(f"{y}-{m:02d}")
+            y, m = (y, m - 1) if m > 1 else (y - 1, 12)
+        keys.reverse()
+    elif view == "month":
+        unit, keys = "day", [(now - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(29, -1, -1)]
+    else:
+        view, unit = "day", "hour"
+        keys = [(now - timedelta(hours=i)).strftime("%Y-%m-%dT%H") for i in range(23, -1, -1)]
     con = storage.connect()
     out = []
     for h in hosts:
         lat = con.execute("SELECT * FROM plug_readings WHERE host = ? ORDER BY ts DESC LIMIT 1", (h,)).fetchone()
         lat = dict(lat) if lat else None
         p = {"host": h, "name": lat["name"] if lat else h, "guard": h in guard,
-             "energy": bool(lat and lat["power_w"] is not None), "latest": lat, "series": []}
+             "energy": bool(lat and lat["power_w"] is not None), "latest": lat, "series": [], "total_kwh": None}
         if lat:
             lat["is_on"] = bool(lat["is_on"])
             lat["age_sec"] = int((now - datetime.fromisoformat(lat["ts"])).total_seconds())
         if p["energy"]:
-            # 曲線用名稱查: 換 IP 前 (host 是 NULL) 的同名資料也接得上; 15 分鐘資料依筆數加權
-            rows = con.execute(
-                "SELECT ts, power_w, n FROM plug_15min WHERE name = ? AND ts >= ?"
-                " UNION ALL SELECT ts, power_w, 1 FROM plug_readings WHERE name = ? AND ts >= ? ORDER BY ts",
-                (p["name"], since, p["name"], since)).fetchall()
-            cur = None
-            for ts, pw, n in rows:
-                if pw is None:
-                    continue
-                k = int(datetime.fromisoformat(ts).timestamp()) // bucket
-                if cur is None or cur[0] != k:
-                    cur = [k, ts, 0.0, 0]
-                    p["series"].append(cur)
-                cur[2] += pw * (n or 1); cur[3] += n or 1
-            p["series"] = [[c[1], round(c[2] / c[3], 1)] for c in p["series"]]
+            got = dict(con.execute("SELECT ts, wh FROM plug_energy WHERE name = ? AND unit = ? AND ts >= ?",
+                                   (p["name"], unit, keys[0])).fetchall())
+            p["series"] = [[k, None if got.get(k) is None else round(got[k] / 1000, 3)] for k in keys]
+            vals = [v for _, v in p["series"] if v is not None]
+            p["total_kwh"] = round(sum(vals), 3) if vals else None
         out.append(p)
     con.close()
-    return jsonify({"enabled": True, "bucket_sec": bucket, "guard_phrase": tapo.GUARD_PHRASE, "plugs": out})
+    return jsonify({"enabled": True, "view": view, "guard_phrase": tapo.GUARD_PHRASE, "plugs": out})
 
 
 @app.route("/api/version")
