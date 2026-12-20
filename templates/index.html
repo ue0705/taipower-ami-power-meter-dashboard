@@ -162,6 +162,8 @@
   .plugCard .cv { position: relative; height: 120px; margin-top: 6px; }
   .plugCard .tot { font-size: 12px; color: var(--mut); margin-top: 8px; }
   .plugCard .tot b { color: var(--ink); font-size: 14px; }
+  .plugH { margin: 20px 0 0; font-size: 15px; }
+  .plugH small { margin-left: 10px; font-weight: 400; color: var(--mut); font-size: 12px; }
   .plugSw { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
   .plugSw > div { display: flex; align-items: center; gap: 8px; background: var(--soft); border: 1px solid var(--rule);
                   border-radius: 14px; padding: 8px 12px; }
@@ -338,7 +340,10 @@
       </label>
       <span class="legend" id="plugMsg">即時功率每 30 秒更新；用電長條是插座自己記的 (跟 Tapo App 一樣)，每 15 分鐘同步；「常開」的插座要關掉時，必須輸入確認字句</span>
     </div>
+    <h3 class="plugH" id="plugH1">常開設備・用電監看<small>冰箱、冷凍、NAS、備用電池，不能關</small></h3>
     <div class="plugGrid" id="plugGrid"></div>
+    <h3 class="plugH" id="plugH2">電燈與開關</h3>
+    <div class="plugGrid" id="plugGrid2"></div>
     <div class="plugSw" id="plugSw"></div>
   </section>
 
@@ -970,8 +975,9 @@ async function loadPlug() {
   q('sec-plug').hidden = q('navPlug').hidden = !r.enabled;
   if (!r.enabled) return;
   plugPhrase = r.guard_phrase;
-  // 常開的排前面, 再來是其他有計量的; 純開關另外一列
+  // 分兩組: 常開設備 (用電監看) / 電燈與開關 (有計量的電燈卡片 + 純開關按鈕)
   const meter = r.plugs.filter(p => p.energy).sort((a, b) => b.guard - a.guard);
+  const mon = meter.filter(p => p.guard), lights = meter.filter(p => !p.guard);
   const sw = r.plugs.filter(p => !p.energy);
   PLUGS = r.plugs;
   const key = meter.map(p => p.host).join() + '|' + sw.map(p => p.host).join();
@@ -979,13 +985,17 @@ async function loadPlug() {
     plugKey = key;
     Object.values(plugCharts).forEach(c => c.destroy());
     Object.keys(plugCharts).forEach(k => delete plugCharts[k]);
-    q('plugGrid').innerHTML = meter.map(p => `
+    const card = p => `
       <div class="plugCard" data-host="${escHtml(p.host)}">
         <div class="hd"><b></b>${p.guard ? '<span class="tag">常開</span>' : ''}<span class="pill"></span><button></button></div>
         <div class="w"></div><div class="meta"></div>
         <div class="tot"></div>
         <div class="cv"><canvas></canvas></div>
-      </div>`).join('');
+      </div>`;
+    q('plugGrid').innerHTML = mon.map(card).join('');
+    q('plugGrid2').innerHTML = lights.map(card).join('');
+    q('plugH1').hidden = !mon.length;
+    q('plugH2').hidden = !(lights.length || sw.length);
     q('plugSw').innerHTML = sw.map(p => `<div data-host="${escHtml(p.host)}"><b></b><span class="pill"></span><button></button></div>`).join('');
     document.querySelectorAll('#sec-plug [data-host] button').forEach(btn =>
       btn.addEventListener('click', () => togglePlug(btn.closest('[data-host]').dataset.host, btn)));
