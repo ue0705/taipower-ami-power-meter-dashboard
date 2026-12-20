@@ -66,17 +66,13 @@ CREATE TABLE IF NOT EXISTS plug_readings (   -- Tapo 智慧插座 (tapo_logger.p
 );
 CREATE INDEX IF NOT EXISTS idx_plug_ts ON plug_readings(ts);
 
-CREATE TABLE IF NOT EXISTS plug_15min (     -- plug_readings 超過 48 小時就整理成 15 分鐘一筆 (compact_plugs)
+CREATE TABLE IF NOT EXISTS plug_energy (     -- 插座自己記的用電歷史 (Wh), 跟 Tapo App 同一份數字 (tapo.energy_history)
     name       TEXT NOT NULL,
-    ts         TEXT NOT NULL,    -- 15 分鐘區段的開始時間 (ISO, 台灣時間)
+    unit       TEXT NOT NULL,    -- 'hour' (ts=YYYY-MM-DDTHH, 只留幾天) / 'day' (YYYY-MM-DD) / 'month' (YYYY-MM)
+    ts         TEXT NOT NULL,
     host       TEXT,
-    is_on      INTEGER,          -- 區段內最後一筆的狀態
-    power_w    REAL,             -- 平均
-    voltage_v  REAL,
-    current_a  REAL,
-    kwh        REAL,             -- 平均功率 x 0.25 小時
-    n          INTEGER,          -- 由幾筆原始讀數算出
-    PRIMARY KEY (name, ts)
+    wh         REAL,
+    PRIMARY KEY (name, unit, ts)
 );
 
 CREATE TABLE IF NOT EXISTS sync_log (
@@ -100,6 +96,7 @@ def connect() -> sqlite3.Connection:
     if "host" not in {r[1] for r in con.execute("PRAGMA table_info(plug_readings)")}:
         con.execute("ALTER TABLE plug_readings ADD COLUMN host TEXT")   # v1.0.34 前建的表
     con.execute("CREATE INDEX IF NOT EXISTS idx_plug_host ON plug_readings(host, ts)")
+    con.execute("DROP TABLE IF EXISTS plug_15min")   # v1.0.35 的 15 分鐘整理, 改用插座自己的用電歷史
     con.row_factory = sqlite3.Row
     return con
 
@@ -169,46 +166,23 @@ def log_sync(con: sqlite3.Connection, started: str, finished: str, ok: bool, not
     )
 
 
-PLUG_RAW_HOURS = 48     # 原始讀數 (每 30 秒) 只留這麼久, 讓「近 24 小時」圖任何時候都完整
+PLUG_RAW_HOURS = 48     # 原始讀數 (每 30 秒) 只留這麼久: 給即時功率/電壓/電流用
+PLUG_HOUR_DAYS = 3      # plug_energy 的每小時資料只留這麼久 (「天」只看最近 24 小時)
 
 
-def _slot15(ts: str) -> str:
-    return f"{ts[:14]}{int(ts[14:16]) // 15 * 15:02d}:00"
+def prune_plugs(con: sqlite3.Connection, now: datetime | None = None) -> int:
+    """刪掉過期的插座原始讀數與每小時用電。用電歷史以插座自己記的為準 (plug_energy), 不從原始讀數推算。"""
+    now = now or datetime.now()
+    n = con.execute("DELETE FROM plug_readings WHERE ts < ?",
+                    ((now - timedelta(hours=PLUG_RAW_HOURS)).isoformat(timespec="seconds"),)).rowcount
+    con.execute("DELETE FROM plug_energy WHERE unit = 'hour' AND ts < ?",
+                ((now - timedelta(days=PLUG_HOUR_DAYS)).strftime("%Y-%m-%dT%H"),))
+    return n
 
 
-def compact_plugs(con: sqlite3.Connection, now: datetime | None = None) -> int:
-    """把超過 PLUG_RAW_HOURS 的原始插座讀數整理成 plug_15min, 再刪掉原始資料。回傳整理掉幾筆。"""
-    cutoff = _slot15(((now or datetime.now()) - timedelta(hours=PLUG_RAW_HOURS)).isoformat(timespec="seconds"))
-    rows = con.execute("SELECT name, ts, host, is_on, power_w, voltage_v, current_a FROM plug_readings"
-                       " WHERE ts < ? ORDER BY name, ts", (cutoff,)).fetchall()
-    if not rows:
-        return 0
-    agg: dict = {}
-    for name, ts, host, is_on, p, v, a in rows:
-        g = agg.setdefault((name, _slot15(ts)), {"host": None, "is_on": None, "n": 0,
-                                                "p": 0.0, "np": 0, "v": 0.0, "nv": 0, "a": 0.0, "na": 0})
-        g["n"] += 1
-        g["host"] = host or g["host"]
-        g["is_on"] = is_on
-        if p is not None: g["p"] += p; g["np"] += 1
-        if v is not None: g["v"] += v; g["nv"] += 1
-        if a is not None: g["a"] += a; g["na"] += 1
-    for (name, slot), g in agg.items():
-        old = con.execute("SELECT power_w, voltage_v, current_a, n FROM plug_15min WHERE name=? AND ts=?",
-                          (name, slot)).fetchone()
-        if old and old[3]:   # 同一區段之前整理過 (很少見): 依筆數合併
-            for k, i in (("p", 0), ("v", 1), ("a", 2)):
-                if old[i] is not None:
-                    g[k] += old[i] * old[3]; g["n" + k[0]] += old[3]
-            g["n"] += old[3]
-        avg = lambda k: g[k] / g["n" + k] if g["n" + k] else None   # noqa: E731
-        p = avg("p")
-        con.execute("INSERT OR REPLACE INTO plug_15min (name, ts, host, is_on, power_w, voltage_v, current_a, kwh, n)"
-                    " VALUES (?,?,?,?,?,?,?,?,?)",
-                    (name, slot, g["host"], g["is_on"], p, avg("v"), avg("a"),
-                     None if p is None else p * 0.25 / 1000, g["n"]))
-    con.execute("DELETE FROM plug_readings WHERE ts < ?", (cutoff,))
-    return len(rows)
+def upsert_plug_energy(con: sqlite3.Connection, name: str, host: str, unit: str, rows: dict) -> None:
+    con.executemany("INSERT OR REPLACE INTO plug_energy (name, unit, ts, host, wh) VALUES (?,?,?,?,?)",
+                    [(name, unit, ts, host, wh) for ts, wh in rows.items()])
 
 
 def insert_plug(con: sqlite3.Connection, r: dict) -> None:

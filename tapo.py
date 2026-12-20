@@ -100,6 +100,54 @@ async def _set_once(host: str, on: bool) -> dict:
         await dev.disconnect()
 
 
+async def _energy_data(dev, start: datetime, end: datetime, interval: int) -> list:
+    """插座自己記的用電 (Wh)。interval 60: 從 start 那天 00:00 起 24 小時; 1440: 從 start 那個月 1 號起約 3 個月;
+    43200: 從 start 那年 1 月起 12 個月。end 不可超出該段 (例如跨年) 也不可超過現在, 否則插座回 PARAMS_ERROR。
+    查不到 (太舊、參數不合) 就回空的。"""
+    end = min(end, datetime.now())
+    try:
+        r = await asyncio.wait_for(dev.protocol.query({"get_energy_data": {
+            "start_timestamp": int(start.timestamp()), "end_timestamp": int(end.timestamp()), "interval": interval}}), TIMEOUT)
+    except Exception:  # noqa: BLE001
+        return []
+    return (r.get("get_energy_data") or {}).get("data") or []
+
+
+async def energy_history(dev, backfill: bool = False) -> dict:
+    """回傳 {'hour': {YYYY-MM-DDTHH: wh}, 'day': {YYYY-MM-DD: wh}, 'month': {YYYY-MM: wh}}, 只含到現在為止的。
+    平常抓昨天/今天的每小時、上個月起的每日、今年與去年的每月; backfill=True 時每日從去年 1 月補起。"""
+    from datetime import timedelta
+    now = datetime.now()
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    out = {"hour": {}, "day": {}, "month": {}}
+    for day in (today - timedelta(days=1), today):
+        for i, wh in enumerate(await _energy_data(dev, day, day + timedelta(hours=23, minutes=59), 60)):
+            t = day + timedelta(hours=i)
+            if t <= now:
+                out["hour"][t.strftime("%Y-%m-%dT%H")] = wh
+    # 每日: 一次查一個月 (從 1 號到月底), 避免跨段
+    y, m = (now.year - 1, 1) if backfill else ((now.year, now.month - 1) if now.month > 1 else (now.year - 1, 12))
+    while (y, m) <= (now.year, now.month):
+        first = datetime(y, m, 1)
+        nxt = datetime(y + (m == 12), m % 12 + 1, 1)
+        for i, wh in enumerate(await _energy_data(dev, first, nxt - timedelta(seconds=1), 1440)):
+            d = first + timedelta(days=i)
+            if d < nxt and d <= now:
+                out["day"][d.strftime("%Y-%m-%d")] = wh
+        y, m = nxt.year, nxt.month
+    for year in (now.year - 1, now.year):
+        data = await _energy_data(dev, datetime(year, 1, 1), datetime(year, 12, 31, 23, 59), 43200)
+        for i, wh in enumerate(data[:12]):
+            if (year, i + 1) <= (now.year, now.month):
+                out["month"][f"{year}-{i + 1:02d}"] = wh
+    for unit in ("day", "month"):          # 插座開始記錄之前的 0 不存 (每日約只保留 90 天, 每月較久)
+        for k in sorted(out[unit]):
+            if out[unit][k]:
+                break
+            del out[unit][k]
+    return out
+
+
 def read(host: str) -> dict:
     """同步版: 讀一次 (給網頁用)。"""
     return asyncio.run(_read_once(host))

@@ -160,6 +160,8 @@
   .plugCard .w .unit, .plugCard .meta { font-size: 12px; color: var(--mut); font-weight: 500; }
   .plugCard .w .unit { margin-left: 3px; }
   .plugCard .cv { position: relative; height: 120px; margin-top: 6px; }
+  .plugCard .tot { font-size: 12px; color: var(--mut); margin-top: 8px; }
+  .plugCard .tot b { color: var(--ink); font-size: 14px; }
   .plugSw { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
   .plugSw > div { display: flex; align-items: center; gap: 8px; background: var(--soft); border: 1px solid var(--rule);
                   border-radius: 14px; padding: 8px 12px; }
@@ -331,10 +333,10 @@
     <h2>🔌 插座</h2>
     <div class="row">
       <label class="ctrl">範圍
-        <select id="plugHours"><option value="6">6 小時</option><option value="24" selected>24 小時</option>
-          <option value="168">7 天</option><option value="720">30 天</option></select>
+        <select id="plugView"><option value="day">天（最近 24 小時）</option><option value="month">月（最近 30 天）</option>
+          <option value="year">年（最近 12 個月）</option></select>
       </label>
-      <span class="legend" id="plugMsg">每 30 秒更新；「常開」的插座要關掉時，必須輸入確認字句</span>
+      <span class="legend" id="plugMsg">即時功率每 30 秒更新；用電長條是插座自己記的 (跟 Tapo App 一樣)，每 15 分鐘同步；「常開」的插座要關掉時，必須輸入確認字句</span>
     </div>
     <div class="plugGrid" id="plugGrid"></div>
     <div class="plugSw" id="plugSw"></div>
@@ -964,7 +966,7 @@ let PLUGS = [], plugKey = '', plugPhrase = 'yes pls off';
 const escHtml = t => String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const plugName = p => p.name.replace(/^M-/, '');
 async function loadPlug() {
-  const r = await api(`/api/plug?hours=${q('plugHours').value}`);
+  const r = await api(`/api/plug?view=${q('plugView').value}`);
   q('sec-plug').hidden = q('navPlug').hidden = !r.enabled;
   if (!r.enabled) return;
   plugPhrase = r.guard_phrase;
@@ -981,13 +983,16 @@ async function loadPlug() {
       <div class="plugCard" data-host="${escHtml(p.host)}">
         <div class="hd"><b></b>${p.guard ? '<span class="tag">常開</span>' : ''}<span class="pill"></span><button></button></div>
         <div class="w"></div><div class="meta"></div>
+        <div class="tot"></div>
         <div class="cv"><canvas></canvas></div>
       </div>`).join('');
     q('plugSw').innerHTML = sw.map(p => `<div data-host="${escHtml(p.host)}"><b></b><span class="pill"></span><button></button></div>`).join('');
     document.querySelectorAll('#sec-plug [data-host] button').forEach(btn =>
       btn.addEventListener('click', () => togglePlug(btn.closest('[data-host]').dataset.host, btn)));
   }
-  const long = r.bucket_sec >= 1800;
+  const view = r.view;
+  const span = {day: '最近 24 小時', month: '最近 30 天', year: '最近 12 個月'}[view];
+  const lab = k => view === 'day' ? k.slice(11, 13) + ':00' : view === 'month' ? k.slice(5).replace('-', '/') : k.slice(2).replace('-', '/');
   for (const p of r.plugs) {
     const el = document.querySelector(`#sec-plug [data-host="${CSS.escape(p.host)}"]`);
     if (!el) continue;
@@ -1005,21 +1010,20 @@ async function loadPlug() {
     el.querySelector('.w').innerHTML = `${fmt(L?.power_w, 1)}<span class="unit">W</span>`;
     el.querySelector('.meta').innerHTML = (L ? `${fmt(L.voltage_v, 1)} V ・ ${fmt(L.current_a, 3)} A ・ 今日 ${fmt(L.today_kwh, 2)} kWh ・ 本月 ${fmt(L.month_kwh, 1)} kWh` : '') +
       (L && stale ? ` ・ <span class="bad">${Math.round(L.age_sec / 60)} 分鐘沒有新讀數</span>` : '');
-    const lbl = p.series.map(s => long ? s[0].slice(5, 16).replace('T', ' ') : s[0].slice(11, 16));
+    el.querySelector('.tot').innerHTML = `${span}用電 <b>${fmt(p.total_kwh, 3)}</b> kWh`;
     let ch = plugCharts[p.host];
     if (!ch) {
       ch = plugCharts[p.host] = new Chart(el.querySelector('canvas'), {
-        type: 'line',
-        data: { labels: [], datasets: [{ label: '功率 (W)', data: [], borderColor: C.off, backgroundColor: C.off + '33',
-                                         fill: true, tension: 0.2, pointRadius: 0, borderWidth: 1.5 }] },
+        type: 'bar',
+        data: { labels: [], datasets: [{ label: 'kWh', data: [], backgroundColor: C.off, borderRadius: 3 }] },
         options: { responsive: true, maintainAspectRatio: false, animation: false,
-          plugins: { legend: { display: false }, tooltip: { mode: 'index', intersect: false } },
-          interaction: { mode: 'index', intersect: false },
-          scales: { x: { ticks: { color: C.tick, maxTicksLimit: 5, maxRotation: 0 }, grid: { display: false } },
+          plugins: { legend: { display: false },
+                     tooltip: { callbacks: { label: c => `${fmt(c.parsed.y, 3)} kWh` } } },
+          scales: { x: { ticks: { color: C.tick, maxTicksLimit: 6, maxRotation: 0 }, grid: { display: false } },
                     y: { beginAtZero: true, ticks: { color: C.tick, maxTicksLimit: 4 }, grid: { color: C.grid } } } },
       });
     }
-    ch.data.labels = lbl;
+    ch.data.labels = p.series.map(s => lab(s[0]));
     ch.data.datasets[0].data = p.series.map(s => s[1]);
     ch.update('none');
   }
@@ -1042,7 +1046,8 @@ async function togglePlug(host, btn) {
   } catch (e) { q('plugMsg').innerHTML = `<span class="bad">✗ ${escHtml(e)}</span>`; }
   await loadPlug();
 }
-q('plugHours').addEventListener('change', loadPlug);
+q('plugView').value = localStorage.getItem('plugView') || 'day';
+q('plugView').addEventListener('change', () => { localStorage.setItem('plugView', q('plugView').value); loadPlug(); });
 
 // ---------- 主題 (日間 / 夜色) ----------
 function recolorChart(ch) {
