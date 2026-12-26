@@ -644,7 +644,7 @@ function toHourly(points) {
     if (p.bill_color === BC.peak) b[h].peak += 1;
     if (p.price != null) b[h].cost += p.power * p.price;
   });
-  return b.map((x,h) => ({ label: String(h).padStart(2,'0')+':00', v: x.n ? x.sum : null,
+  return b.map((x,h) => ({ label: String(h).padStart(2,'0'), v: x.n ? x.sum : null,
                            isPeak: x.peak * 2 > x.n, cost: x.cost }));
 }
 
@@ -708,7 +708,8 @@ function build15(type) {
         borderDash:[6,4], pointRadius:0, borderWidth:1.5 }] : []) },
     options: {
       responsive:true, maintainAspectRatio:false,
-      plugins:{ legend:{labels:{color:T.legend}}, tooltip:{mode:'index', intersect:false} },
+      plugins:{ legend:{labels:{color:T.legend}}, tooltip:{mode:'index', intersect:false,
+        callbacks:{ title: it => type === 'bar' ? it[0].label + ':00' : it[0].label } } },
       interaction:{ mode:'index', intersect:false },
       scales:{ x:{ticks:{color:C.tick, maxTicksLimit:12}, grid:{color:C.grid}},
                y:{ticks:{color:C.tick}, grid:{color:C.grid}, title:{display:true, text:'', color:C.tick}} }
@@ -744,7 +745,15 @@ async function load15() {
     chart15.data.datasets[2].data = chart15.data.labels.map(() => TH);
     chart15.$bands = lk.tariff === 'tou2' && lk.points.length ? bandsOf(lk.points, true) : null;
     chart15.options.scales.y.title.text = 'kWh / 小時';
+    chart15.options.scales.x.ticks.autoSkip = false;
+    chart15.options.scales.x.ticks.maxRotation = 0;
+    chart15.options.scales.x.ticks.callback = function (v) {
+      const lb = this.getLabelForValue(v);
+      return (this.chart.width >= 560 || +lb % 2 === 0) ? lb : '';   // 窄螢幕 (手機) 只標偶數小時
+    };
   } else {
+    chart15.options.scales.x.ticks.autoSkip = true;
+    delete chart15.options.scales.x.ticks.callback;
     const times = r.meters.find(m => m.points.length)?.points.map(p => p.time) || [];
     chart15.data.labels = times;
     r.meters.forEach((m, i) => {
