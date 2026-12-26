@@ -38,16 +38,41 @@ _LUNAR = {  # 除夕, 端午, 中秋, 清明
     2027: (date(2027, 2, 5), date(2027, 6, 9), date(2027, 9, 15), date(2027, 4, 5)),
     2028: (date(2028, 1, 25), date(2028, 5, 28), date(2028, 10, 3), date(2028, 4, 4)),
 }
+# 台電公告的「時間電價日曆表」離峰日 (週日本來就離峰, 只列國定假日)。有公告的年份一律以這張表為準。
+# 來源: 台電115及116年時間電價日曆表 (115 年版 114/8/26 製, 116 年版 115/7/2 製)。
+# 台電出新年度的表 (約每年 7~9 月) 後, 照下面格式加一年 (月, 日)。
+_TAIPOWER_OFF = {
+    2026: [(1, 1), (2, 16), (2, 17), (2, 18), (2, 19), (2, 20), (2, 21), (2, 28), (4, 4), (4, 5),
+           (5, 1), (6, 19), (9, 25), (9, 28), (10, 10), (10, 25), (12, 25)],
+    2027: [(1, 1), (2, 4), (2, 5), (2, 6), (2, 7), (2, 8), (2, 9), (2, 10), (2, 28), (4, 4), (4, 5),
+           (5, 1), (6, 9), (9, 15), (9, 28), (10, 10), (10, 25), (12, 25)],
+}
 _HOLIDAY_CACHE: dict[int, set] = {}
 
 
+def holiday_warning(today: date | None = None) -> str | None:
+    """台電假日表快用完 / 已用完時回傳提醒文字, 否則 None。"""
+    today = today or date.today()
+    last = max(_TAIPOWER_OFF)
+    if today.year > last:
+        return (f"{today.year} 年沒有台電公告的假日表 (只到 {last} 年), 假日與尖離峰電費是程式推算的, 可能不準。"
+                f"請把台電最新的時間電價日曆表加進 tariff.py。")
+    if today.year == last and today.month >= 10:
+        return f"台電假日表只到 {last} 年底。請在年底前把 {last + 1} 年的時間電價日曆表加進 tariff.py。"
+    return None
+
+
 def holidays(year: int) -> set:
-    if year not in _HOLIDAY_CACHE:
+    if year in _TAIPOWER_OFF:
+        return {date(year, m, d) for m, d in _TAIPOWER_OFF[year]}
+    if year not in _HOLIDAY_CACHE:      # 沒有公告表的年份: 依規則推算
         s = {date(year, 1, 1), date(year, 2, 28), date(year, 4, 4), date(year, 5, 1), date(year, 10, 10)}
         if year in _LUNAR:
             eve, dragon, moon, qingming = _LUNAR[year]
             s |= {eve + timedelta(days=i) for i in range(6)}     # 除夕 ~ 初五
             s |= {dragon, moon, qingming}
+            if year >= 2026:
+                s.add(eve - timedelta(days=1))                   # 小年夜
         if year >= 2025:                                         # 2025 新增國定假日
             s |= {date(year, 9, 28), date(year, 10, 25), date(year, 12, 25)}
         _HOLIDAY_CACHE[year] = s

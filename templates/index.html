@@ -326,6 +326,7 @@
 </nav>
 
 <main>
+  <section class="card full bad" id="holWarn" hidden></section>
   <section class="card full" id="sec-cycle">
     <h2>本期電費估算 ・ 尚未出帳</h2>
     <div class="cycle" id="cycle"></div>
@@ -551,7 +552,7 @@ const weekBands = {
         }
         ctx.fillStyle = T.holidayBg; ctx.fillRect(h0, top, h1 - h0, bottom - top);
         ctx.setLineDash([]); ctx.fillStyle = T.holidayText; ctx.font = '11px ' + FONT; ctx.textAlign = 'center';
-        ctx.fillText('假', (h0 + h1) / 2, top + 26);
+        ctx.fillText(h1 - h0 >= 26 ? '假日' : '假', (h0 + h1) / 2, top + 26);   // 欄太窄才縮成「假」
       }
       if (x1 - x0 > 34) {   // 週標籤: 週一日期
         const m = new Date(g.k);
@@ -619,7 +620,7 @@ async function loadDaily() {
   }
   chartDaily.$dates = dates;
   chartDaily.$holidays = dates.map(d => !!(L[d]?.holiday || Y[d]?.holiday));
-  chartDaily.data.labels = dates.map(d => d.slice(5) + (L[d]?.holiday ? ' 假' : ''));
+  chartDaily.data.labels = dates.map(d => d.slice(5) + (L[d]?.holiday ? ' 假日' : ''));
   chartDaily.data.datasets[0].data = lkOff;
   chartDaily.data.datasets[1].data = lkPeak;
   chartDaily.data.datasets[2].data = ymV;
@@ -932,6 +933,8 @@ async function loadBills() {
 async function loadStatus() {
   const s = await api('/api/status');
   const st = s.state;
+  q('holWarn').hidden = !s.holiday_warning;
+  q('holWarn').textContent = s.holiday_warning ? '⚠️ ' + s.holiday_warning : '';
   const last = s.sync_log[0];
   let line = '尚未同步';
   if (last) {

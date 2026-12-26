@@ -349,6 +349,7 @@ def api_status():
         "counts": counts,
         "sync_log": [dict(r) for r in recent],
         "ranges": ranges,
+        "holiday_warning": tariff.holiday_warning(),
     })
 
 
