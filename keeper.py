@@ -30,6 +30,7 @@ import alerts
 import ebill
 import fetch_ami
 import storage
+import tariff
 
 RENOTIFY_SECONDS = 3 * 3600
 # 逾時/網路錯誤後的重試間隔 (秒), 用完就一直用最後一個; 一次成功就回到正常的 --interval
@@ -100,6 +101,18 @@ def check_peak_alerts() -> str:
     return f"尖峰警示: 通知 {len(fresh)} 筆"
 
 
+def check_holiday_table() -> str:
+    """台電假日表快過期時發 Discord, 30 天最多一次。"""
+    warn = tariff.holiday_warning()
+    if not warn:
+        return ""
+    mark = storage.DATA_DIR / "holiday_notified"
+    if not mark.exists() or time.time() - mark.stat().st_mtime > 30 * 86400:
+        notify("⚠️ 台電假日表需要更新", warn)
+        mark.touch()
+    return " | 假日表: 需要更新"
+
+
 def check_bills(sess) -> str:
     """到出帳時間才去台電抓新帳單。"""
     global _last_bill_check
@@ -145,6 +158,7 @@ def tick(args, do_sync: bool) -> tuple[bool, str, bool]:
             msg = f"sync {'✓' if ok else '✗'} {note}"
             msg += " | " + check_bills(sess)
             msg += " | " + check_peak_alerts()
+            msg += check_holiday_table()
         else:
             fetch_ami.check_login(sess)
             touched = True
