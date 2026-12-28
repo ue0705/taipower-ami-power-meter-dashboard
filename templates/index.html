@@ -506,7 +506,9 @@ async function loadCycle() {
   if (ordered.length) {
     q('heroTitle').innerHTML = ordered.map(c =>
       `<span class="line">${c.name}本期預估 <span class="num">NT$${money(c.proj_total)}</span></span>`).join('');
-    q('heroSub').textContent = ordered.map(c => `${c.name} ${c.start} ~ ${c.end} ・ 資料到 ${c.data_until}`).join('\n');
+    const md = d => d.slice(5).split('-').map(Number).join('/');
+    q('heroSub').textContent = ordered.map(c =>
+      `${c.name}：本期 ${md(c.start)}–${md(c.end)}，已過 ${c.elapsed_days}／${c.total_days} 天`).join('\n');
   }
   q('cycle').innerHTML = rows.map(c => {
     const split = c.tariff === 'tou2'
