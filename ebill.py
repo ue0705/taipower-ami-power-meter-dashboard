@@ -25,6 +25,9 @@ import tariff
 
 BILL_LAG_DAYS = 3        # 抄表後約 5~6 天出帳; 提早 3 天開始找
 
+# 歷史帳單頁標題: 「電號 - 歷史帳單」, 有戶名的電號是「電號 (戶名) - 歷史帳單」
+CUST_RE = re.compile(r"(\d{11})(?:\s*[（(][^<>]{0,60}?[）)])?\s*-\s*歷史帳單")
+
 ROW_RE = re.compile(r'data-title="帳單月份"[^>]*>\s*(\d{3})年(\d{2})月.*?myebill-detail/([^\']+)\'', re.S)
 
 
@@ -45,7 +48,7 @@ def list_bills(sess, overview_html: str) -> list[tuple[str, str, str]]:
     out = {}
     for path in history_urls(overview_html):
         page = _get(sess, path, fetch_ami.BASE + fetch_ami.OVERVIEW_PATH)
-        cust = re.search(r"(\d{11})\s*-\s*歷史帳單", page)
+        cust = CUST_RE.search(" ".join(_text(page)))   # 去掉標籤再比對
         for y, m, detail in ROW_RE.findall(page):
             key = (cust.group(1) if cust else path, y + m)
             out[key] = ("/ebpps2/bill/myebill-detail/" + H.unescape(detail), fetch_ami.BASE + path)
@@ -130,7 +133,9 @@ def fetch_new(sess=None, refetch_all: bool = False) -> list[str]:
                 continue
             b = parse_detail(_get(sess, detail, referer))
             bills_mod.upsert(con, b)
-            new.append(f"{b['cust_no']} {b['period']}")
+            # 以明細頁的電號/期別為準: 資料庫已有的期別不算新帳單 (不重複通知)
+            if (b["cust_no"], b["period"]) not in have:
+                new.append(f"{b['cust_no']} {b['period']}")
         con.commit()
     finally:
         con.close()
