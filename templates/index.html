@@ -64,7 +64,13 @@
   .hero h1 { margin: 4px 0 6px; font-size: clamp(24px, 3.2vw, 44px); font-weight: 800; line-height: 1.12;
              letter-spacing: -.5px; color: var(--ink); }
   .hero h1 .num { color: var(--off); }
-  .hero .hero-sub { margin: 0; font-size: clamp(12px, 1.05vw, 14px); color: var(--mut); }
+  .hero .hero-sub { margin: 0; font-size: clamp(12px, 1.05vw, 14px); color: var(--mut); white-space: pre-line; }
+  .hero h1 span.line { display: block; }
+  .hero-links { display: flex; flex-wrap: wrap; gap: 0 20px; margin-top: 4px; }
+  .hero-links a { display: inline-flex; align-items: center; min-height: 32px; font-size: clamp(13px, 1.1vw, 15px);
+                  font-weight: 700; color: var(--off); text-decoration: none;
+                  text-shadow: 0 0 4px var(--sky), 0 0 8px var(--sky); }
+  .hero-links a:hover { text-decoration: underline; }
   .sky   { fill: var(--sky); }
   .hill3 { fill: var(--h3); } .hill2 { fill: var(--h2); } .hill1 { fill: var(--h1); }
   .sun   { fill: var(--sun); } .sun-halo { fill: light-dark(rgba(255,197,46,.28), rgba(255,197,46,.12)); }
@@ -92,9 +98,6 @@
   .toolbar .brand { font-weight: 700; font-size: 15px; }
   .toolbar .ver { font-size: 12px; color: var(--mut); font-weight: 400; margin-left: 6px; }
   .toolbar .status { margin-left: auto; font-size: 13px; color: var(--mut); }
-  .tlink { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 22px;
-           border: 1px solid var(--rule); color: var(--ink); text-decoration: none; font-size: 13px; font-weight: 500; }
-  .tlink:hover { border-color: var(--mut); background: var(--soft); }
   .secnav { position: sticky; top: 0; z-index: 5; display: flex; gap: 8px; overflow-x: auto; padding: 12px 0;
             background: var(--bg); scrollbar-width: none; -webkit-overflow-scrolling: touch; }
   .secnav::-webkit-scrollbar { display: none; }
@@ -195,7 +198,8 @@
     .wrap { padding: 0 10px; }
     .hero { margin: 10px 10px 0; }
     .hero svg { height: 160px; }
-    .hero-title { position: static; max-width: none; padding: 14px 16px 16px; }
+    .hero-title { position: static; max-width: none; padding: 14px 16px 10px; }
+    .hero-links a { min-height: 44px; }
     .toolbar .status { margin-left: 0; width: 100%; order: 5; }
     .kpi, .cycle { grid-template-columns: 1fr; }
     .card { padding: 16px 14px; }
@@ -295,6 +299,10 @@
       <p class="eyebrow">⚡ 台電 AMI ・ 家庭電力數位孿生</p>
       <h1 id="heroTitle">本期預估電費載入中…</h1>
       <p class="hero-sub" id="heroSub"></p>
+      <nav class="hero-links" aria-label="外部連結">
+        <a href="https://service.taipower.com.tw/ebpps2/bill/myebill-overview" target="_blank" rel="noopener">台電 AMI 查詢 ↗</a>
+        <a href="https://github.com/ue0705/taipower-ami-power-meter-dashboard" target="_blank" rel="noopener" title="原始碼與說明文件">GitHub ↗</a>
+      </nav>
     </div>
   </div>
   <div class="ground"></div>
@@ -303,8 +311,6 @@
 <div class="wrap">
 <div class="toolbar">
   <span class="brand">台電 AMI Dashboard<span class="ver">v{{ version }} · build {{ build_time }}</span></span>
-  <a class="tlink" href="https://service.taipower.com.tw/ebpps2/bill/myebill-overview" target="_blank" rel="noopener">台電 AMI 查詢 ↗</a>
-  <a class="tlink" href="https://github.com/ue0705/taipower-ami-power-meter-dashboard" target="_blank" rel="noopener" title="原始碼與說明文件">GitHub ↗</a>
   <span class="status" id="syncStatus">同步狀態載入中…</span>
   <select id="themeSel" title="畫面風格">
     <option value="dark">🌙 夜色</option>
@@ -495,11 +501,12 @@ let chartDaily, chart15, chartBills;
 // ---------- 本期估算 ----------
 async function loadCycle() {
   const rows = await api('/api/cycle');
-  const lead = rows.find(c => c.tariff === 'tou2') || rows[0];
-  if (lead) {
-    q('heroTitle').innerHTML = `${lead.name}本期預估 <span class="num">NT$${money(lead.proj_total)}</span>`;
-    q('heroSub').textContent = rows.filter(c => c !== lead).map(c => `${c.name}本期預估 NT$${money(c.proj_total)}`)
-      .concat([`${lead.start} ~ ${lead.end} ・ 資料到 ${lead.data_until}`]).join(' ・ ');
+  // 兩地同等重要: 標題各占一行、字級相同 (時間電價那戶排前面)
+  const ordered = [...rows].sort((x, y) => (y.tariff === 'tou2') - (x.tariff === 'tou2'));
+  if (ordered.length) {
+    q('heroTitle').innerHTML = ordered.map(c =>
+      `<span class="line">${c.name}本期預估 <span class="num">NT$${money(c.proj_total)}</span></span>`).join('');
+    q('heroSub').textContent = ordered.map(c => `${c.name} ${c.start} ~ ${c.end} ・ 資料到 ${c.data_until}`).join('\n');
   }
   q('cycle').innerHTML = rows.map(c => {
     const split = c.tariff === 'tou2'
