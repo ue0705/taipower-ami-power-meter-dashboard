@@ -184,17 +184,18 @@
   .plugCard .cv { position: relative; height: 120px; margin-top: 6px; }
   .plugCard .tot { font-size: 12px; color: var(--mut); margin-top: 8px; }
   .plugCard .tot b { color: var(--ink); font-size: 14px; }
-  .envHome { margin: 14px 0 6px; font-size: 15px; }
-  .envGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .envGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-top: 14px; }
   .envGrid > div { background: var(--soft); border: 1px solid var(--rule); border-radius: 14px; padding: 12px 14px; }
   .envGrid b { display: flex; align-items: center; gap: 7px; font-size: 14px; }
   .envGrid b i { width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
+  .envGrid b em { margin-left: auto; font-style: normal; font-size: 12px; font-weight: 500; color: var(--mut); }
   .envGrid .v { font-size: 28px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
   .envGrid .v span { font-size: 15px; font-weight: 500; color: var(--mut); margin-left: 10px; }
   .envGrid small { font-size: 12px; color: var(--mut); }
-  .envCharts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  /* minmax(0,…): 不然縮小視窗時 canvas 會把欄位撐住, 圖表凸出卡片 */
+  .envCharts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   .envCharts .cv { position: relative; height: 220px; }
-  @media (max-width: 900px) { .envCharts { grid-template-columns: 1fr; } }
+  @media (max-width: 900px) { .envCharts { grid-template-columns: minmax(0, 1fr); } }
   .plugH { margin: 20px 0 0; font-size: 15px; }
   .plugH small { margin-left: 10px; font-weight: 400; color: var(--mut); font-size: 12px; }
   .plugSw { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
@@ -1078,16 +1079,26 @@ async function loadEnv() {
   r.rooms.forEach((x, i) => x.color = ENV_COLORS[i % ENV_COLORS.length]);
   const homes = [...new Set(r.rooms.map(x => x.home))];
   const num = (v, d) => v == null ? '—' : v.toFixed(d);
-  q('envCards').innerHTML = homes.map(h => `<h3 class="envHome">${escHtml(h)}</h3><div class="envGrid">${
-    r.rooms.filter(x => x.home === h).map(x => `<div>
-      <b><i style="--c:${x.color}"></i>${escHtml(x.room)}</b>
+  q('envCards').innerHTML = `<div class="envGrid">${r.rooms.map(x => `<div>
+      <b><i style="--c:${x.color}"></i>${escHtml(x.room)}${x.home !== x.room ? `<em>${escHtml(x.home)}</em>` : ''}</b>
       <div class="v">${num(x.temp, 1)}°<span>${num(x.humidity, 0)}%</span></div>
       <small>${x.ts.slice(5, 16).replace('-', '/').replace('T', ' ')}${x.age_min > 30 ? ' ・ <span style="color:var(--peak)">未更新</span>' : ''}</small>
-    </div>`).join('')}</div>`).join('');
+    </div>`).join('')}</div>`;
   // x 軸用時間戳記; 中斷超過 25 分鐘 (月檢視 3 小時) 就斷線, 不把缺的資料連起來
   const gap = (q('envView').value === 'month' ? 180 : 25) * 60000;
   const fmtT = ms => { const d = new Date(ms), p = n => String(n).padStart(2, '0');
     return q('envView').value === 'day' ? `${p(d.getHours())}:${p(d.getMinutes())}` : `${d.getMonth() + 1}/${d.getDate()}`; };
+  // 刻度對齊整點 (日: 每 4 小時) 或午夜 (週: 每天, 月: 每 5 天)
+  const ticks = axis => {
+    const view = q('envView').value, d = new Date(axis.min), out = [];
+    d.setMinutes(0, 0, 0);
+    if (view === 'day') d.setHours(Math.ceil((d.getHours() + 1) / 4) * 4); else d.setHours(24);
+    while (d.getTime() <= axis.max) {
+      out.push({value: d.getTime()});
+      if (view === 'day') d.setHours(d.getHours() + 4); else d.setDate(d.getDate() + (view === 'week' ? 1 : 5));
+    }
+    axis.ticks = out;
+  };
   for (const [id, k] of [['chartTemp', 1], ['chartHum', 2]]) {
     envCharts[id]?.destroy();
     envCharts[id] = new Chart(q(id), {
@@ -1100,13 +1111,14 @@ async function loadEnv() {
           data.push({x: ms, y: p[k]});
         });
         return {label: homes.length > 1 && x.home !== x.room ? `${x.home} ${x.room}` : x.room, data,
-                borderColor: x.color, backgroundColor: x.color, borderWidth: 2, pointRadius: data.length < 3 ? 3 : 0, tension: .25};
+                borderColor: x.color, backgroundColor: x.color, borderWidth: 2, pointRadius: data.length < 3 ? 3 : 0, tension: .25, clip: 6};
       })},
       options: {responsive: true, maintainAspectRatio: false, animation: false,
         interaction: {mode: 'nearest', axis: 'x', intersect: false},
         scales: {x: {type: 'linear', min: new Date(r.since).getTime(), max: new Date(r.until).getTime(),
-                     ticks: {color: T.tick, maxTicksLimit: 7, callback: fmtT}, grid: {color: T.grid}},
-                 y: {ticks: {color: T.tick}, grid: {color: T.grid}}},
+                     afterBuildTicks: ticks,
+                     ticks: {color: T.tick, maxRotation: 0, callback: fmtT}, grid: {color: T.grid}},
+                 y: {grace: '10%', ticks: {color: T.tick}, grid: {color: T.grid}}},
         plugins: {legend: {labels: {color: T.tick, boxWidth: 12}},
                   tooltip: {callbacks: {title: it => new Date(it[0].parsed.x).toLocaleString('zh-TW', {hour12: false})}}}},
     });
@@ -1235,7 +1247,7 @@ function setTheme(name) {
   const map = {[prev.off]: C.off, [prev.peak]: C.peak, [prev.ym]: C.ym};
   swapSeries(chartDaily, map); swapSeries(chart15, map); Object.values(plugCharts).forEach(ch => swapSeries(ch, map));
   q('themeSel').value = name;
-  recolorChart(chartDaily); recolorChart(chart15); Object.values(plugCharts).forEach(recolorChart);
+  recolorChart(chartDaily); recolorChart(chart15); [...Object.values(plugCharts), ...Object.values(envCharts)].forEach(recolorChart);
   if (q('billView').value === 'chart' && BILLS) renderBills();   // 帳單圖的折線顏色跟主題走, 直接重畫
 }
 q('themeSel').value = document.documentElement.dataset.theme;
