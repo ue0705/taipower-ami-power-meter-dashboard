@@ -71,6 +71,25 @@
                   font-weight: 700; color: var(--off); text-decoration: none;
                   text-shadow: 0 0 4px var(--sky), 0 0 8px var(--sky); }
   .hero-links a:hover { text-decoration: underline; }
+  .grid-now { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 28px; padding: 14px 4%;
+              background: var(--panel); border-top: 1px solid var(--rule); }
+  .grid-now[hidden] { display: none; }
+  .grid-light { display: flex; align-items: center; gap: 14px; }
+  .grid-light .lamp { width: 46px; height: 46px; border-radius: 50%; background: var(--lamp);
+                      box-shadow: 0 0 0 5px color-mix(in srgb, var(--lamp) 25%, transparent), 0 0 18px var(--lamp); }
+  .grid-light b { display: block; font-size: 22px; font-weight: 800; color: var(--ink); line-height: 1.2; }
+  .grid-light small { font-size: 13px; color: var(--mut); }
+  .grid-dots { display: flex; gap: 5px; margin-top: 4px; }
+  .grid-dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); opacity: .25; }
+  .grid-dots i.on { opacity: 1; }
+  .grid-stats { flex: 1; min-width: 260px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 0; }
+  .grid-stats dt { font-size: 12px; color: var(--mut); }
+  .grid-stats dd { margin: 2px 0 0; font-size: 22px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .grid-stats dd span { font-size: 12px; font-weight: 500; color: var(--mut); margin-left: 3px; }
+  .grid-stats small { display: block; font-size: 12px; color: var(--mut); }
+  .grid-src { width: 100%; font-size: 12px; color: var(--mut); }
+  .grid-src a { color: inherit; }
+  .grid-src .old { color: var(--peak, #c0392b); font-weight: 700; }
   .sky   { fill: var(--sky); }
   .hill3 { fill: var(--h3); } .hill2 { fill: var(--h2); } .hill1 { fill: var(--h1); }
   .sun   { fill: var(--sun); } .sun-halo { fill: light-dark(rgba(255,197,46,.28), rgba(255,197,46,.12)); }
@@ -198,6 +217,7 @@
     .wrap { padding: 0 10px; }
     .hero { margin: 10px 10px 0; }
     .hero svg { height: 160px; }
+    .grid-stats { grid-template-columns: 1fr 1fr; min-width: 100%; }
     .hero-title { position: static; max-width: none; padding: 14px 16px 10px; }
     .hero-links a { min-height: 44px; }
     .toolbar .status { margin-left: 0; width: 100%; order: 5; }
@@ -305,6 +325,7 @@
       </nav>
     </div>
   </div>
+  <section class="grid-now" id="gridNow" aria-label="台電全台即時供電" hidden></section>
   <div class="ground"></div>
 </header>
 
@@ -497,6 +518,37 @@ const AXES = (ytitle) => ({
 });
 
 let chartDaily, chart15, chartBills;
+
+// ---------- 台電全台即時供電 ----------
+const GRID_LIGHTS = [['G','#22b34a','供電充裕'], ['Y','#f2c200','供電吃緊'], ['O','#f28c00','供電警戒'],
+                     ['R','#e0322d','限電警戒'], ['B','#333333','限電準備']];
+async function loadGrid() {
+  const g = await api('/api/grid').catch(() => null);
+  const box = q('gridNow');
+  if (!g || g.error) { box.hidden = true; return; }
+  const lamp = (GRID_LIGHTS.find(l => l[0] === g.light) || [null, '#999'])[1];
+  const n = v => v == null ? '—' : v.toLocaleString('zh-TW', {maximumFractionDigits: 1});
+  const stat = (label, value, unit, note) =>
+    `<div><dt>${label}</dt><dd>${n(value)}<span>${unit}</span></dd><small>${note || ''}</small></div>`;
+  const [day, time] = g.updated.split('T');
+  box.innerHTML = `
+    <div class="grid-light" style="--lamp:${lamp}">
+      <div class="lamp" aria-hidden="true"></div>
+      <div><small>全台今日尖峰燈號</small><b>${g.light_name || '燈號未知'}</b>
+        <small>備轉容量率 ${n(g.reserve_rate)}%</small>
+        <div class="grid-dots" title="${GRID_LIGHTS.map(l => l[2]).join(' → ')}">${GRID_LIGHTS.map(l =>
+          `<i class="${l[0] === g.light ? 'on' : ''}" style="--c:${l[1]}"></i>`).join('')}</div></div>
+    </div>
+    <dl class="grid-stats">
+      ${stat('目前用電', g.load, '萬瓩', g.util_rate == null ? '' : `使用率 ${n(g.util_rate)}%`)}
+      ${stat('預估尖峰', g.peak_load, '萬瓩', g.peak_range.replace('-', '–'))}
+      ${stat('最大供電能力', g.max_supply, '萬瓩', '今日預估')}
+      ${stat('備轉容量', g.reserve, '萬瓩', '尖峰時的餘裕')}
+    </dl>
+    <div class="grid-src">台電 ${day.slice(5).replace('-', '/')} ${time} 發布${g.stale ? ' <span class="old">(資料未更新)</span>' : ''} ・
+      <a href="https://www.taipower.com.tw/2289/2363/2367/2368/10262/normalPost" target="_blank" rel="noopener">台電今日電力資訊 ↗</a></div>`;
+  box.hidden = false;
+}
 
 // ---------- 本期估算 ----------
 async function loadCycle() {
@@ -1153,6 +1205,8 @@ if (matchMedia('(prefers-reduced-motion: reduce)').matches) document.querySelect
 makeDaily();
 reloadAll();
 setInterval(loadStatus, 30000);
+loadGrid();   // 不放進上面的 Promise.all: 台電回應慢時不能卡住其他區塊
+setInterval(() => { if (!document.hidden) loadGrid(); }, 300000);
 setInterval(loadSession, 60000);
 setInterval(() => { if (!document.hidden) loadPlug(); }, 30000);
 </script>
