@@ -26,6 +26,7 @@ import version
 import fetch_ami
 import alerts
 import costs
+import env
 import grid
 import tariff
 import tapo
@@ -244,6 +245,26 @@ def api_version():
 def api_grid():
     data = grid.status()
     return (jsonify(data), 200) if data else (jsonify({"error": "台電供電資訊暫時無法取得"}), 503)
+
+
+ENV_DAYS = {"day": 1, "week": 7, "month": 30}
+
+
+@app.route("/api/env", methods=["GET", "POST"])
+def api_env():
+    """室內溫濕度。POST {readings: [{home, room, temp, humidity}]}; GET ?view=day|week|month。"""
+    con = storage.connect()
+    try:
+        if request.method == "POST":
+            rows = env.parse((request.get_json(silent=True) or {}).get("readings"))
+            if not rows:
+                return jsonify({"ok": False, "error": "沒有可用的讀數"}), 400
+            env.save(con, rows, datetime.now())
+            return jsonify({"ok": True, "saved": len(rows)})
+        view = request.args.get("view", "day")
+        return jsonify(env.query(con, ENV_DAYS.get(view, 1), datetime.now()))
+    finally:
+        con.close()
 
 
 @app.route("/api/meters")
