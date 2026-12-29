@@ -184,6 +184,17 @@
   .plugCard .cv { position: relative; height: 120px; margin-top: 6px; }
   .plugCard .tot { font-size: 12px; color: var(--mut); margin-top: 8px; }
   .plugCard .tot b { color: var(--ink); font-size: 14px; }
+  .envHome { margin: 14px 0 6px; font-size: 15px; }
+  .envGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .envGrid > div { background: var(--soft); border: 1px solid var(--rule); border-radius: 14px; padding: 12px 14px; }
+  .envGrid b { display: flex; align-items: center; gap: 7px; font-size: 14px; }
+  .envGrid b i { width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
+  .envGrid .v { font-size: 28px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .envGrid .v span { font-size: 15px; font-weight: 500; color: var(--mut); margin-left: 10px; }
+  .envGrid small { font-size: 12px; color: var(--mut); }
+  .envCharts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .envCharts .cv { position: relative; height: 220px; }
+  @media (max-width: 900px) { .envCharts { grid-template-columns: 1fr; } }
   .plugH { margin: 20px 0 0; font-size: 15px; }
   .plugH small { margin-left: 10px; font-weight: 400; color: var(--mut); font-size: 12px; }
   .plugSw { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
@@ -342,6 +353,7 @@
 
 <nav class="secnav" aria-label="區塊導覽">
   <a href="#sec-cycle">本期估算</a>
+  <a href="#sec-env" id="navEnv" hidden>溫濕度</a>
   <a href="#sec-plug" id="navPlug" hidden>插座</a>
   <a href="#sec-daily">每日用電</a>
   <a href="#sec-day">單日對比</a>
@@ -357,6 +369,19 @@
   <section class="card full" id="sec-cycle">
     <h2>本期電費估算 ・ 尚未出帳</h2>
     <div class="cycle" id="cycle"></div>
+  </section>
+
+  <section class="card full" id="sec-env" hidden>
+    <h2>室內溫濕度</h2>
+    <div class="ctrl">
+      <label>範圍 <select id="envView"><option value="day">最近 24 小時</option><option value="week">最近 7 天</option>
+        <option value="month">最近 30 天</option></select></label>
+    </div>
+    <div id="envCards"></div>
+    <div class="envCharts">
+      <div><h3 class="plugH">溫度 °C</h3><div class="cv"><canvas id="chartTemp"></canvas></div></div>
+      <div><h3 class="plugH">濕度 %</h3><div class="cv"><canvas id="chartHum"></canvas></div></div>
+    </div>
   </section>
 
   <section class="card full" id="sec-plug" hidden>
@@ -1043,6 +1068,51 @@ const plugCharts = {};
 let PLUGS = [], plugKey = '', plugPhrase = 'yes pls off';
 const escHtml = t => String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const plugName = p => p.name.replace(/^M-/, '');
+// ---------- 室內溫濕度 ----------
+const ENV_COLORS = ['#22a06b', '#e8833a', '#4c78d9', '#b25fc4', '#d9534f', '#2aa7b8'];
+const envCharts = {};
+async function loadEnv() {
+  const r = await api(`/api/env?view=${q('envView').value}`);
+  q('sec-env').hidden = q('navEnv').hidden = !r.rooms.length;
+  if (!r.rooms.length) return;
+  r.rooms.forEach((x, i) => x.color = ENV_COLORS[i % ENV_COLORS.length]);
+  const homes = [...new Set(r.rooms.map(x => x.home))];
+  const num = (v, d) => v == null ? '—' : v.toFixed(d);
+  q('envCards').innerHTML = homes.map(h => `<h3 class="envHome">${escHtml(h)}</h3><div class="envGrid">${
+    r.rooms.filter(x => x.home === h).map(x => `<div>
+      <b><i style="--c:${x.color}"></i>${escHtml(x.room)}</b>
+      <div class="v">${num(x.temp, 1)}°<span>${num(x.humidity, 0)}%</span></div>
+      <small>${x.ts.slice(5, 16).replace('-', '/').replace('T', ' ')}${x.age_min > 30 ? ' ・ <span style="color:var(--peak)">未更新</span>' : ''}</small>
+    </div>`).join('')}</div>`).join('');
+  // x 軸用時間戳記; 中斷超過 25 分鐘 (月檢視 3 小時) 就斷線, 不把缺的資料連起來
+  const gap = (q('envView').value === 'month' ? 180 : 25) * 60000;
+  const fmtT = ms => { const d = new Date(ms), p = n => String(n).padStart(2, '0');
+    return q('envView').value === 'day' ? `${p(d.getHours())}:${p(d.getMinutes())}` : `${d.getMonth() + 1}/${d.getDate()}`; };
+  for (const [id, k] of [['chartTemp', 1], ['chartHum', 2]]) {
+    envCharts[id]?.destroy();
+    envCharts[id] = new Chart(q(id), {
+      type: 'line',
+      data: {datasets: r.rooms.map(x => {
+        const data = [];
+        x.points.forEach(p => {
+          const ms = new Date(p[0]).getTime();
+          if (data.length && ms - data[data.length - 1].x > gap) data.push({x: ms - 1, y: null});
+          data.push({x: ms, y: p[k]});
+        });
+        return {label: homes.length > 1 && x.home !== x.room ? `${x.home} ${x.room}` : x.room, data,
+                borderColor: x.color, backgroundColor: x.color, borderWidth: 2, pointRadius: data.length < 3 ? 3 : 0, tension: .25};
+      })},
+      options: {responsive: true, maintainAspectRatio: false, animation: false,
+        interaction: {mode: 'nearest', axis: 'x', intersect: false},
+        scales: {x: {type: 'linear', min: new Date(r.since).getTime(), max: new Date(r.until).getTime(),
+                     ticks: {color: T.tick, maxTicksLimit: 7, callback: fmtT}, grid: {color: T.grid}},
+                 y: {ticks: {color: T.tick}, grid: {color: T.grid}}},
+        plugins: {legend: {labels: {color: T.tick, boxWidth: 12}},
+                  tooltip: {callbacks: {title: it => new Date(it[0].parsed.x).toLocaleString('zh-TW', {hour12: false})}}}},
+    });
+  }
+}
+
 async function loadPlug() {
   const r = await api(`/api/plug?view=${q('plugView').value}`);
   q('sec-plug').hidden = q('navPlug').hidden = !r.enabled;
@@ -1129,6 +1199,10 @@ async function togglePlug(host, btn) {
   } catch (e) { q('plugMsg').innerHTML = `<span class="bad">✗ ${escHtml(e)}</span>`; }
   await loadPlug();
 }
+q('envView').value = localStorage.getItem('envView') || 'day';
+q('envView').addEventListener('change', () => { localStorage.setItem('envView', q('envView').value); loadEnv(); });
+loadEnv();
+setInterval(() => { if (!document.hidden) loadEnv(); }, 300000);
 q('plugView').value = localStorage.getItem('plugView') || 'day';
 q('plugView').addEventListener('change', () => { localStorage.setItem('plugView', q('plugView').value); loadPlug(); });
 

@@ -75,6 +75,15 @@ CREATE TABLE IF NOT EXISTS plug_energy (     -- 插座自己記的用電歷史 (
     PRIMARY KEY (name, unit, ts)
 );
 
+CREATE TABLE IF NOT EXISTS env_readings (    -- 室內溫濕度 (Mac 上的 env_push.py 每 10 分鐘上傳)
+    home       TEXT NOT NULL,    -- 哪個家
+    room       TEXT NOT NULL,    -- 房間
+    ts         TEXT NOT NULL,    -- ISO datetime (台灣時間, NAS 收到的時間)
+    temp       REAL,             -- °C
+    humidity   REAL,             -- %
+    PRIMARY KEY (home, room, ts)
+);
+
 CREATE TABLE IF NOT EXISTS sync_log (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
     started   TEXT NOT NULL,     -- ISO datetime

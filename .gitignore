@@ -12,3 +12,4 @@ settings.tmp
 .DS_Store
 *.tmp
 deploy.env
+env_sensors.json
