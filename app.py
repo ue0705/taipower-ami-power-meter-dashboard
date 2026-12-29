@@ -26,6 +26,7 @@ import version
 import fetch_ami
 import alerts
 import costs
+import grid
 import tariff
 import tapo
 
@@ -237,6 +238,12 @@ def api_plug():
 def api_version():
     return jsonify({"version": version.VERSION,
                     "build_time": version.build_time().isoformat(timespec="seconds")})
+
+
+@app.route("/api/grid")
+def api_grid():
+    data = grid.status()
+    return (jsonify(data), 200) if data else (jsonify({"error": "台電供電資訊暫時無法取得"}), 503)
 
 
 @app.route("/api/meters")

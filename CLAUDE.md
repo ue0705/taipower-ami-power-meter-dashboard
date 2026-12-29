@@ -75,6 +75,7 @@
 | AMI 資料 | `/ebpps2/amichart/api/{fifteenlist,daylist,monthlist,yearlist}?enkey=<token>&day=|yyymm=|year=`（JSON；該日沒有資料時回 200、body 是空的） |
 | 帳單 | `/ebpps2/bill/myebill-history/<token>/1` → `/ebpps2/bill/myebill-detail/...`（HTML） |
 | Discord | `DISCORD_WEBHOOK_URL`（POST JSON） |
+| 全台供電資訊（公開，免登入） | `/data/opendata/apply/file/d006020/001.json`（官網 `www.taipower.com.tw` 的資料檔會擋程式抓取，不要用） |
 
 ## 4. 解決方案策略（Solution Strategy）
 
@@ -98,6 +99,7 @@
 | `costs.py` | `daily()`、`cycles()`、`current_cycle()`（本期估算）、`bill_check()` |
 | `ebill.py` / `bills.py` | 帳單明細頁解析、`bills` 資料表、`due()` 判斷何時該抓帳單；`bills.py` 也能解析 PDF（`bill_text.py` 需要 pypdf，只在 Mac 上用） |
 | `alerts.py` | 尖峰充電事件（`events()`）、`settings.json`（門檻）、`alerts_sent` 資料表（避免重複通知） |
+| `grid.py` | 台電全台即時供電與供電燈號（`/api/grid`，頁首顯示）；讀台電開放資料，有人開網頁才抓、快取 10 分鐘，不需登入、沒有背景輪詢 |
 | `meters.py` | 從 `.env` 的 `AMI_METERS` 讀電號、名稱、電價種類 |
 | `tapo.py` / `tapo_logger.py` | Tapo 智慧插座（P110M，可多顆，`TAPO_HOST` 用逗號分隔）：python-kasa 本地協定（KLAP）讀功率／電壓／電流、開關；`tapo_logger.py` 每 30 秒寫入 `plug_readings`。`/api/plug` GET 每顆插座的最新讀數與功率曲線，POST `{host, on, confirm}` 開關；`TAPO_GUARD` 列的「常開」插座（冰箱、冷凍、NAS、深循環電池）關掉要 `confirm` = `yes pls off`。HS103 這類沒有計量的只顯示開關。原始讀數只留 48 小時（即時功率／電壓／電流）；用電長條讀插座自己記的歷史（`get_energy_data`，與 Tapo App 同一份），logger 每 15 分鐘存進 `plug_energy`（每小時留 3 天、每日與每月永久）。dashboard 範圍是天／月／年＝最近 24 小時／30 天／12 個月（往回推，不是日曆期間） |
 | `version.py` | `VERSION`、`build_time()`（容器裡由 `AMI_BUILD_TIME` 帶入） |
