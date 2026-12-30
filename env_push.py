@@ -7,7 +7,7 @@ NAS 網址讀 deploy.env 的 NAS_URL。每個捷徑只放一個「取得狀態�
 
   python3 env_push.py              # 讀一次並上傳
   python3 env_push.py --dry-run    # 只讀、印出, 不上傳
-  python3 env_push.py --install    # 用 launchd 每 10 分鐘執行
+  python3 env_push.py --install    # 用 launchd 在每小時 00、10、20、30、40、50 分執行
   python3 env_push.py --uninstall
 """
 from __future__ import annotations
@@ -28,7 +28,7 @@ HERE = Path(__file__).resolve().parent
 LABEL = "local.ami-env-push"
 PLIST = Path.home() / "Library" / "LaunchAgents" / f"{LABEL}.plist"
 LOG = Path.home() / "Library" / "Logs" / "ami-env-push.log"
-INTERVAL = 600
+EVERY_MIN = 10      # 切齊整點: 00、10、20…分
 
 
 def log(msg: str) -> None:
@@ -84,12 +84,12 @@ def install() -> None:
     LOG.parent.mkdir(parents=True, exist_ok=True)
     PLIST.write_bytes(plistlib.dumps({
         "Label": LABEL, "ProgramArguments": ["/usr/bin/python3", str(HERE / "env_push.py")],
-        "StartInterval": INTERVAL, "RunAtLoad": True,
+        "StartCalendarInterval": [{"Minute": m} for m in range(0, 60, EVERY_MIN)],
         "StandardOutPath": str(LOG), "StandardErrorPath": str(LOG)}))
     domain = f"gui/{os.getuid()}"
     subprocess.run(["launchctl", "bootout", f"{domain}/{LABEL}"], capture_output=True)
     subprocess.run(["launchctl", "bootstrap", domain, str(PLIST)], check=True)
-    print(f"✓ 已排程每 {INTERVAL // 60} 分鐘執行; log: {LOG}")
+    print(f"✓ 已排程每 {EVERY_MIN} 分鐘執行 (切齊整點); log: {LOG}")
 
 
 def uninstall() -> None:
