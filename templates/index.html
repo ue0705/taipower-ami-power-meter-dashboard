@@ -186,13 +186,18 @@
   .plugCard .tot b { color: var(--ink); font-size: 14px; }
   .envGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-top: 14px; }
   .envGrid > div { background: var(--soft); border: 1px solid var(--rule); border-radius: 14px; padding: 12px 14px; }
-  .envGrid b { display: flex; align-items: center; gap: 7px; font-size: 14px; }
+  .envGrid b { white-space: nowrap; display: flex; align-items: center; gap: 7px; font-size: 14px; }
   .envGrid b i { width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
-  .envGrid b em { margin-left: auto; font-style: normal; font-size: 12px; font-weight: 500; color: var(--mut); }
+  .envGrid small em { margin-left: auto; white-space: nowrap; font-style: normal; font-size: 12px; font-weight: 500; color: var(--mut); }
   .envGrid .v { font-size: 28px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
   .envGrid .v span { font-size: 15px; font-weight: 500; color: var(--mut); margin-left: 10px; }
-  .envGrid small { font-size: 12px; color: var(--mut); }
+  .envGrid small { display: flex; flex-wrap: wrap; gap: 0 6px; font-size: 12px; color: var(--mut); }
   /* minmax(0,…): 不然縮小視窗時 canvas 會把欄位撐住, 圖表凸出卡片 */
+  @media (max-width: 860px) {           /* 五張卡: 兩欄, 落單的最後一張 (戶外) 佔滿整排 */
+    .envGrid { grid-template-columns: 1fr 1fr; }
+    .envGrid > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  }
+  .envSrc { margin: 10px 0 0; font-size: 12px; color: var(--mut); }
   .envCharts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   .envCharts .cv { position: relative; height: 220px; }
   @media (max-width: 900px) { .envCharts { grid-template-columns: minmax(0, 1fr); } }
@@ -373,7 +378,7 @@
   </section>
 
   <section class="card full" id="sec-env" hidden>
-    <h2>室內溫濕度</h2>
+    <h2>溫濕度紀錄</h2>
     <div class="ctrl">
       <label>範圍 <select id="envView"><option value="day">最近 24 小時</option><option value="week">最近 7 天</option>
         <option value="month">最近 30 天</option></select></label>
@@ -383,6 +388,7 @@
       <div><h3 class="plugH">溫度 °C</h3><div class="cv"><canvas id="chartTemp"></canvas></div></div>
       <div><h3 class="plugH">濕度 %</h3><div class="cv"><canvas id="chartHum"></canvas></div></div>
     </div>
+    <p class="envSrc" id="envSrc" hidden>戶外資料：中央氣象署林口氣象站（新北市林口區，海拔 275 公尺），每小時一筆</p>
   </section>
 
   <section class="card full" id="sec-plug" hidden>
@@ -1069,23 +1075,27 @@ const plugCharts = {};
 let PLUGS = [], plugKey = '', plugPhrase = 'yes pls off';
 const escHtml = t => String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const plugName = p => p.name.replace(/^M-/, '');
-// ---------- 室內溫濕度 ----------
+// ---------- 溫濕度紀錄 (HomePod + 氣象署戶外) ----------
 const ENV_COLORS = ['#22a06b', '#e8833a', '#4c78d9', '#b25fc4', '#d9534f', '#2aa7b8'];
 const envCharts = {};
 async function loadEnv() {
   const r = await api(`/api/env?view=${q('envView').value}`);
   q('sec-env').hidden = q('navEnv').hidden = !r.rooms.length;
   if (!r.rooms.length) return;
-  r.rooms.forEach((x, i) => x.color = ENV_COLORS[i % ENV_COLORS.length]);
-  const homes = [...new Set(r.rooms.map(x => x.home))];
+  r.rooms.forEach((x, i) => {
+    x.color = x.outdoor ? '#8793a1' : ENV_COLORS[i % ENV_COLORS.length];
+    x.name = x.outdoor ? `${x.room}戶外` : `${x.room} HomePod`;     // 室內的感測器都是 HomePod
+    x.tag = x.outdoor ? '氣象署' : x.home !== x.room ? x.home : '';
+  });
+  q('envSrc').hidden = !r.rooms.some(x => x.outdoor);
   const num = (v, d) => v == null ? '—' : v.toFixed(d);
   q('envCards').innerHTML = `<div class="envGrid">${r.rooms.map(x => `<div>
-      <b><i style="--c:${x.color}"></i>${escHtml(x.room)}${x.home !== x.room ? `<em>${escHtml(x.home)}</em>` : ''}</b>
+      <b><i style="--c:${x.color}"></i>${escHtml(x.name)}</b>
       <div class="v">${num(x.temp, 1)}°<span>${num(x.humidity, 0)}%</span></div>
-      <small>${x.ts.slice(5, 16).replace('-', '/').replace('T', ' ')}${x.age_min > 30 ? ' ・ <span style="color:var(--peak)">未更新</span>' : ''}</small>
+      <small>${x.ts.slice(5, 16).replace('-', '/').replace('T', ' ')}${x.age_min > (x.outdoor ? 150 : 30) ? '<span style="color:var(--peak)">未更新</span>' : ''}${x.tag ? `<em>${escHtml(x.tag)}</em>` : ''}</small>
     </div>`).join('')}</div>`;
-  // x 軸用時間戳記; 中斷超過 25 分鐘 (月檢視 3 小時) 就斷線, 不把缺的資料連起來
-  const gap = (q('envView').value === 'month' ? 180 : 25) * 60000;
+  // x 軸用時間戳記; 中斷超過 25 分鐘 (月檢視 3 小時, 戶外每小時一筆所以 2.5 小時) 就斷線, 不把缺的資料連起來
+  const gap = x => (q('envView').value === 'month' ? 180 : x.outdoor ? 150 : 25) * 60000;
   const fmtT = ms => { const d = new Date(ms), p = n => String(n).padStart(2, '0');
     return q('envView').value === 'day' ? `${p(d.getHours())}:${p(d.getMinutes())}` : `${d.getMonth() + 1}/${d.getDate()}`; };
   // 刻度對齊整點 (日: 每 4 小時) 或午夜 (週: 每天, 月: 每 5 天)
@@ -1107,10 +1117,10 @@ async function loadEnv() {
         const data = [];
         x.points.forEach(p => {
           const ms = new Date(p[0]).getTime();
-          if (data.length && ms - data[data.length - 1].x > gap) data.push({x: ms - 1, y: null});
+          if (data.length && ms - data[data.length - 1].x > gap(x)) data.push({x: ms - 1, y: null});
           data.push({x: ms, y: p[k]});
         });
-        return {label: homes.length > 1 && x.home !== x.room ? `${x.home} ${x.room}` : x.room, data,
+        return {label: !x.outdoor && x.tag ? `${x.tag} ${x.name}` : x.name, data, borderDash: x.outdoor ? [6, 4] : [],
                 borderColor: x.color, backgroundColor: x.color, borderWidth: 2, pointRadius: data.length < 3 ? 3 : 0, tension: .25, clip: 6};
       })},
       options: {responsive: true, maintainAspectRatio: false, animation: false,
@@ -1118,8 +1128,8 @@ async function loadEnv() {
         scales: {x: {type: 'linear', min: new Date(r.since).getTime(), max: new Date(r.until).getTime(),
                      afterBuildTicks: ticks,
                      ticks: {color: T.tick, maxRotation: 0, callback: fmtT}, grid: {color: T.grid}},
-                 y: {grace: '10%', ticks: {color: T.tick}, grid: {color: T.grid}}},
-        plugins: {legend: {labels: {color: T.tick, boxWidth: 12}},
+                 y: {grace: '10%', max: k === 2 ? 100 : undefined, ticks: {color: T.tick}, grid: {color: T.grid}}},
+        plugins: {legend: {labels: {color: T.tick, usePointStyle: true, pointStyle: 'line', pointStyleWidth: 22}},
                   tooltip: {callbacks: {title: it => new Date(it[0].parsed.x).toLocaleString('zh-TW', {hour12: false})}}}},
     });
   }
