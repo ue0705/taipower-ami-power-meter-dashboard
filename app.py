@@ -28,6 +28,7 @@ import alerts
 import costs
 import env
 import grid
+import outdoor
 import tariff
 import tapo
 
@@ -262,7 +263,12 @@ def api_env():
             env.save(con, rows, datetime.now())
             return jsonify({"ok": True, "saved": len(rows)})
         view = request.args.get("view", "day")
-        return jsonify(env.query(con, ENV_DAYS.get(view, 1), datetime.now()))
+        data = env.query(con, ENV_DAYS.get(view, 1), datetime.now())
+        src = outdoor.info()
+        for r in data["rooms"]:
+            if r["outdoor"]:
+                r.update(src.get(r["room"], {}))
+        return jsonify(data)
     finally:
         con.close()
 
