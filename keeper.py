@@ -29,6 +29,7 @@ import requests
 import alerts
 import ebill
 import fetch_ami
+import outdoor
 import storage
 import tariff
 
@@ -191,6 +192,7 @@ def main() -> None:
 
     sync_every = max(1, round(args.sync_minutes / args.interval))
     print(f"keeper 啟動: 每 {args.interval} 分鐘續命, 每 {sync_every * args.interval} 分鐘同步")
+    outdoor.start()                      # 戶外溫濕度 (氣象署), 獨立執行緒
 
     n = 0
     sync_pending = False                 # 上一次完整同步失敗 (逾時等), 下一個正常 tick 補做
