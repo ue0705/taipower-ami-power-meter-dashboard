@@ -184,7 +184,7 @@
   .plugCard .cv { position: relative; height: 120px; margin-top: 6px; }
   .plugCard .tot { font-size: 12px; color: var(--mut); margin-top: 8px; }
   .plugCard .tot b { color: var(--ink); font-size: 14px; }
-  .envGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-top: 14px; }
+  .envGrid { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
   .envGrid > div { background: var(--soft); border: 1px solid var(--rule); border-radius: 14px; padding: 12px 14px; }
   .envGrid b { white-space: nowrap; display: flex; align-items: center; gap: 7px; font-size: 14px; }
   .envGrid b i { width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
@@ -193,9 +193,15 @@
   .envGrid .v span { font-size: 15px; font-weight: 500; color: var(--mut); margin-left: 10px; }
   .envGrid small { display: flex; flex-wrap: wrap; gap: 0 6px; font-size: 12px; color: var(--mut); }
   /* minmax(0,…): 不然縮小視窗時 canvas 會把欄位撐住, 圖表凸出卡片 */
-  @media (max-width: 860px) {           /* 五張卡: 兩欄, 落單的最後一張 (戶外) 佔滿整排 */
-    .envGrid { grid-template-columns: 1fr 1fr; }
-    .envGrid > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  @media (max-width: 700px) {           /* 手機: HomePod 兩欄, 戶外同一排、縮小 */
+    .envGrid.in { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .envGrid { gap: 10px; }
+    .envGrid.out > div { padding: 10px; }
+    .envGrid.out b { font-size: 13px; gap: 5px; }
+    .envGrid.out .v { font-size: 22px; }
+    .envGrid.out .v span { display: block; font-size: 14px; margin-left: 0; }
+    .envGrid.out small em { margin-left: 0; }
+    .envCharts .cv { height: 280px; }
   }
   .envSrc { margin: 10px 0 0; font-size: 12px; color: var(--mut); }
   .envCharts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
@@ -388,7 +394,7 @@
       <div><h3 class="plugH">溫度 °C</h3><div class="cv"><canvas id="chartTemp"></canvas></div></div>
       <div><h3 class="plugH">濕度 %</h3><div class="cv"><canvas id="chartHum"></canvas></div></div>
     </div>
-    <p class="envSrc" id="envSrc" hidden>戶外資料：中央氣象署林口氣象站（新北市林口區，海拔 275 公尺），每小時一筆</p>
+    <p class="envSrc" id="envSrc" hidden></p>
   </section>
 
   <section class="card full" id="sec-plug" hidden>
@@ -1077,23 +1083,29 @@ const escHtml = t => String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;'
 const plugName = p => p.name.replace(/^M-/, '');
 // ---------- 溫濕度紀錄 (HomePod + 氣象署戶外) ----------
 const ENV_COLORS = ['#22a06b', '#e8833a', '#4c78d9', '#b25fc4', '#d9534f', '#2aa7b8'];
+// 戶外都是虛線; 陽明山跟室內同色
+const OUT_COLORS = {'林口': '#8793a1', '陽明山': '#b25fc4', '內湖': '#b8901f'};
 const envCharts = {};
 async function loadEnv() {
   const r = await api(`/api/env?view=${q('envView').value}`);
   q('sec-env').hidden = q('navEnv').hidden = !r.rooms.length;
   if (!r.rooms.length) return;
   r.rooms.forEach((x, i) => {
-    x.color = x.outdoor ? '#8793a1' : ENV_COLORS[i % ENV_COLORS.length];
+    x.color = x.outdoor ? OUT_COLORS[x.room] || '#8793a1' : ENV_COLORS[i % ENV_COLORS.length];
     x.name = x.outdoor ? `${x.room}戶外` : `${x.room} HomePod`;     // 室內的感測器都是 HomePod
-    x.tag = x.outdoor ? '氣象署' : x.home !== x.room ? x.home : '';
+    x.tag = x.outdoor ? x.station || '氣象署' : x.home !== x.room ? x.home : '';
   });
-  q('envSrc').hidden = !r.rooms.some(x => x.outdoor);
+  const outs = r.rooms.filter(x => x.outdoor);
+  q('envSrc').hidden = !outs.length;
+  q('envSrc').textContent = '戶外（虛線）資料來源：中央氣象署，每小時一筆。' +
+    outs.filter(x => x.station).map(x => `${x.station}（${x.place}）`).join('、');
   const num = (v, d) => v == null ? '—' : v.toFixed(d);
-  q('envCards').innerHTML = `<div class="envGrid">${r.rooms.map(x => `<div>
+  const cards = (cls, list) => !list.length ? '' : `<div class="envGrid ${cls}" style="--n:${list.length}">${list.map(x => `<div>
       <b><i style="--c:${x.color}"></i>${escHtml(x.name)}</b>
       <div class="v">${num(x.temp, 1)}°<span>${num(x.humidity, 0)}%</span></div>
       <small>${x.ts.slice(5, 16).replace('-', '/').replace('T', ' ')}${x.age_min > (x.outdoor ? 150 : 30) ? '<span style="color:var(--peak)">未更新</span>' : ''}${x.tag ? `<em>${escHtml(x.tag)}</em>` : ''}</small>
     </div>`).join('')}</div>`;
+  q('envCards').innerHTML = cards('in', r.rooms.filter(x => !x.outdoor)) + cards('out', outs);
   // x 軸用時間戳記; 中斷超過 25 分鐘 (月檢視 3 小時, 戶外每小時一筆所以 2.5 小時) 就斷線, 不把缺的資料連起來
   const gap = x => (q('envView').value === 'month' ? 180 : x.outdoor ? 150 : 25) * 60000;
   const fmtT = ms => { const d = new Date(ms), p = n => String(n).padStart(2, '0');
@@ -1129,7 +1141,9 @@ async function loadEnv() {
                      afterBuildTicks: ticks,
                      ticks: {color: T.tick, maxRotation: 0, callback: fmtT}, grid: {color: T.grid}},
                  y: {grace: '10%', max: k === 2 ? 100 : undefined, ticks: {color: T.tick}, grid: {color: T.grid}}},
-        plugins: {legend: {labels: {color: T.tick, usePointStyle: true, pointStyle: 'line', pointStyleWidth: 22}},
+        plugins: {legend: {labels: {color: T.tick, usePointStyle: true, pointStyle: 'line', pointStyleWidth: 24,
+                             generateLabels: ch => Chart.defaults.plugins.legend.labels.generateLabels(ch)   // 戶外的圖例也畫虛線
+                               .map(l => ({...l, lineDash: ch.data.datasets[l.datasetIndex].borderDash.length ? [5, 4] : []}))}},
                   tooltip: {callbacks: {title: it => new Date(it[0].parsed.x).toLocaleString('zh-TW', {hour12: false})}}}},
     });
   }
