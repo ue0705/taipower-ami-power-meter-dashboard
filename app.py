@@ -250,7 +250,7 @@ def api_grid():
 
 @app.route("/api/grid/history")
 def api_grid_history():
-    """全台用電與供電能力。?view=day|week|month 每小時一筆; year|all 每日尖峰。"""
+    """全台用電與供電能力。?view=day|week 每 10 分鐘一筆, month 每小時一筆; year|all 每日尖峰。"""
     view, now = request.args.get("view", "day"), datetime.now()
     con = storage.connect()
     try:

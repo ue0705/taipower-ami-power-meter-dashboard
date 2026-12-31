@@ -2,9 +2,9 @@
 
 資料來源是台電開放資料 (本日電力供需預測資訊), 不需登入, 跟使用者的台電帳號/session 無關。
 台電每 10 分鐘更新一次。頁首: 有人開網頁才抓, 快取 10 分鐘 (status)。
-圖表: keeper.py 開一個獨立執行緒, 每小時抓一筆存進 grid_readings (start);
-連續 24 次沒有新資料就發一次通知 (台電改格式、網站掛掉或停止更新)。
-此刻備轉率 (由目前使用率換算) 低於 10% 時, 每小時通知一次 (low_reserve)。
+圖表: keeper.py 開一個獨立執行緒, 每 10 分鐘抓一筆存進 grid_readings (start);
+連續 24 小時沒有新資料就發一次通知 (台電改格式、網站掛掉或停止更新)。
+此刻備轉率 (由目前使用率換算) 低於 10% 時通知, 每小時最多一次 (low_reserve)。
 一年/全部的圖用每日尖峰 (grid_daily): 每天早上 9 點後抓一次台電的歷史檔 (update_daily)。
 """
 from __future__ import annotations
@@ -28,9 +28,12 @@ DAILY_HOUR = 9     # 每天幾點後抓每日資料 (今年那份約早上 8:45 
 DAILY_LATE = 3     # 最新一天落後超過這麼多天才算沒有新資料
 TTL = 600          # 成功的結果快取秒數
 RETRY = 60         # 抓失敗後多久才再試
-CHECK_MINUTE = 8   # 每小時第幾分去抓 (整點那筆約晚 5 分鐘才上架)
+EVERY_MIN = 10     # 每幾分鐘抓一筆 (台電的更新頻率; 檔案裡只有最新一筆)
+CHECK_MINUTE = 8   # 每 10 分鐘裡的第幾分去抓 (每筆約晚 5 分鐘才上架)
+LOW_GAP = timedelta(minutes=55)  # 低備轉通知至少隔這麼久 (抓取時間有幾十秒誤差, 所以略小於 1 小時)
 LOW_RESERVE = 10   # 此刻備轉率低於這個 % 就通知 (約等於使用率 91% 以上)
-ALERT_MISSES = 24  # 連續這麼多次沒有新資料就通知
+ALERT_MISSES = 144        # 連續這麼多次沒有新資料就通知 (10 分鐘一次 = 24 小時)
+DAILY_ALERT_MISSES = 24   # 每日資料是每小時試一次
 FETCH_ERRORS = (requests.RequestException, ValueError, KeyError, IndexError, TypeError, AttributeError)
 STALE_MINUTES = 40  # 台電的發布時間落後這麼久就標示「資料未更新」
 
@@ -102,7 +105,7 @@ def status(now: datetime | None = None) -> dict | None:
     return {**data, "stale": age > STALE_MINUTES}
 
 
-# ---------- 每小時紀錄 ----------
+# ---------- 每 10 分鐘紀錄 ----------
 FIELDS = ("load", "util_rate", "peak_load", "max_supply", "reserve", "reserve_rate", "light")
 
 
@@ -132,7 +135,7 @@ def record() -> tuple[str | None, dict | None]:
     return None, data
 
 
-def low_reserve(data: dict, notify) -> None:
+def low_reserve(state: dict, data: dict, now: datetime, notify) -> None:
     """用「目前使用率」換算此刻備轉率; 不用 reserve_rate, 那是今日尖峰的預估值, 整天幾乎不變。
 
     假設使用率 = 目前用電 / 此刻供電能力 (台電沒附定義); 使用率只給整數, 誤差約 1 個百分點。
@@ -143,6 +146,10 @@ def low_reserve(data: dict, notify) -> None:
     rate = 100 / util * 100 - 100
     if rate >= LOW_RESERVE:
         return
+    last = state.get("low_last")
+    if last and now - datetime.fromisoformat(last) < LOW_GAP:
+        return
+    state["low_last"] = now.isoformat(timespec="seconds")
     notify(f"⚡ 全台此刻備轉率約 {rate:.1f}%（低於 {LOW_RESERVE}%）",
            f"目前使用率: {util:g}%, 目前用電 {data['load']:,.0f} 萬瓩 ({data['updated'].replace('T', ' ')})\n"
            f"台電預估今日尖峰備轉容量率: {data['reserve_rate']:.2f}% ({data['light_name'] or '燈號未提供'})")
@@ -150,8 +157,10 @@ def low_reserve(data: dict, notify) -> None:
 
 def history(con, days: int, now: datetime) -> dict:
     since = (now - timedelta(days=days)).isoformat(timespec="minutes")
-    rows = con.execute("SELECT ts, load, max_supply, reserve_rate, light FROM grid_readings WHERE ts>=? ORDER BY ts",
-                       (since,))
+    # 30 天的圖每小時取第一筆就夠, 不然有四千多點
+    thin = " GROUP BY substr(ts, 1, 13)" if days > 7 else " GROUP BY ts"
+    rows = con.execute("SELECT MIN(ts) AS ts, load, max_supply, reserve_rate, light FROM grid_readings"
+                       f" WHERE ts>=?{thin} ORDER BY ts", (since,))
     return {"since": since, "until": now.isoformat(timespec="minutes"), "points": [
         {**dict(r), "light_name": LIGHTS.get(r["light"])} for r in rows]}
 
@@ -225,9 +234,8 @@ def daily_history(con, days: int | None, now: datetime) -> dict:
 
 
 def _slot(now: datetime) -> datetime:
-    """now 之前最近一次該抓的時間 (每小時的第 CHECK_MINUTE 分)。"""
-    t = now.replace(minute=CHECK_MINUTE, second=0, microsecond=0)
-    return t if t <= now else t - timedelta(hours=1)
+    """now 之前最近一次該抓的時間 (每小時的第 8、18、28… 分)。"""
+    return (now - timedelta(minutes=(now.minute - CHECK_MINUTE) % EVERY_MIN)).replace(second=0, microsecond=0)
 
 
 def step(state: dict, now: datetime, notify) -> bool:
@@ -237,29 +245,35 @@ def step(state: dict, now: datetime, notify) -> bool:
         return False
     state["last_try"] = now.isoformat(timespec="seconds")     # 先記, 出錯也不會每分鐘重抓
     why, data = record()
-    _count(state, "misses", "全台供電資訊", why, URL, now, notify)
+    _count(state, "misses", "全台供電資訊", why, URL, now, notify, ALERT_MISSES, "每 10 分鐘")
     if data:
-        low_reserve(data, notify)
+        low_reserve(state, data, now, notify)
     today = now.date().isoformat()
-    if "daily_last" not in state or (now.hour >= DAILY_HOUR and state.get("daily_done") != today):
+    hour = now.isoformat(timespec="hours")
+    if "daily_last" not in state or (now.hour >= DAILY_HOUR and state.get("daily_done") != today
+                                     and state.get("daily_try") != hour):
+        state["daily_try"] = hour
         why, last = update_daily(now)                         # 沒抓到昨天的資料就下個小時再試
         state["daily_last"] = last
         if why is None and last >= (now - timedelta(days=1)).date().isoformat():
             state["daily_done"] = today
-        _count(state, "daily_misses", "全台每日尖峰資料", why, DAILY_URL.format(DAILY_RESERVE[-1]), now, notify)
+        _count(state, "daily_misses", "全台每日尖峰資料", why, DAILY_URL.format(DAILY_RESERVE[-1]), now, notify,
+               DAILY_ALERT_MISSES, "每小時")
     return True
 
 
-def _count(state: dict, key: str, what: str, why: str | None, url: str, now: datetime, notify) -> None:
-    """累計連續失敗次數, 每滿 ALERT_MISSES 次通知一次 (一直沒恢復會再提醒); 成功歸零。"""
+def _count(state: dict, key: str, what: str, why: str | None, url: str, now: datetime, notify,
+           limit: int, every: str) -> None:
+    """累計連續失敗次數, 每滿 limit 次通知一次 (一直沒恢復會再提醒); 成功歸零。"""
     if why is None:
         state[key] = 0
         return
     state[key] = state.get(key, 0) + 1
-    print(f"[{now:%m-%d %H:%M:%S}] {what}: 第 {state[key]} 次沒有新資料: {why}", flush=True)
-    if state[key] % ALERT_MISSES == 0:
+    if state[key] == 1 or state[key] % 6 == 0:                # 不要每 10 分鐘都洗 log
+        print(f"[{now:%m-%d %H:%M:%S}] {what}: 第 {state[key]} 次沒有新資料: {why}", flush=True)
+    if state[key] % limit == 0:
         notify(f"⚠️ 台電{what}抓不到新資料",
-               f"連續 {state[key]} 次 (每小時一次) 沒有新資料。\n最後一次的原因: {why}\n"
+               f"連續 {state[key]} 次 ({every}一次) 沒有新資料。\n最後一次的原因: {why}\n"
                f"可能是台電改了格式或網站掛掉, 請確認: {url}")
 
 

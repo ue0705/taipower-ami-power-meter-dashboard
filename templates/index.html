@@ -1129,7 +1129,7 @@ function timeAxis(view, r) {
 // 虛線的資料, 圖例也畫虛線
 const dashLegend = ch => Chart.defaults.plugins.legend.labels.generateLabels(ch)
   .map(l => ({...l, lineDash: ch.data.datasets[l.datasetIndex].borderDash?.length ? [5, 4] : []}));
-// ---------- 全台供電 (日/週/月每小時一筆, 一年/全部是每日尖峰) ----------
+// ---------- 全台供電 (日/週每 10 分鐘一筆, 月每小時一筆, 一年/全部是每日尖峰) ----------
 let chartGrid;
 // 一年/全部: 夏天 (6～9 月) 鋪底色
 const summerBands = {id: 'summerBands', beforeDraw(ch) {
@@ -1165,7 +1165,7 @@ async function loadGridHistory() {
   q('gridSum').hidden = !daily || !r.points.length;
   q('gridSum').innerHTML = daily ? gridSummary(r.points) : '';
   q('gridNote').textContent = '兩條線的距離就是供電餘裕，越靠近越吃緊；燈號不是「供電充裕」時會標出該燈號顏色的圓點。' +
-    (daily ? '每天一筆，是當天用電最高時的數字，黃底是夏天；燈號由備轉容量率換算。' : '每小時記錄一筆。') + '資料來源：台電開放資料。';
+    (daily ? '每天一筆，是當天用電最高時的數字，黃底是夏天；燈號由備轉容量率換算。' : view === 'month' ? '每小時一筆。' : '每 10 分鐘記錄一筆。') + '資料來源：台電開放資料。';
   const series = k => {
     const out = [];
     r.points.forEach(p => {
