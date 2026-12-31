@@ -84,7 +84,7 @@ CREATE TABLE IF NOT EXISTS env_readings (    -- 室內溫濕度 (Mac 上的 env_
     PRIMARY KEY (home, room, ts)
 );
 
-CREATE TABLE IF NOT EXISTS grid_readings (   -- 全台供電資訊 (grid.py 每小時一筆), 單位萬瓩
+CREATE TABLE IF NOT EXISTS grid_readings (   -- 全台供電資訊 (grid.py 每 10 分鐘一筆), 單位萬瓩
     ts           TEXT PRIMARY KEY,  -- 台電的發布時間
     load         REAL NOT NULL,     -- 目前用電
     util_rate    REAL,              -- 使用率 %
