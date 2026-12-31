@@ -250,10 +250,13 @@ def api_grid():
 
 @app.route("/api/grid/history")
 def api_grid_history():
-    """每小時一筆的全台用電與供電能力。?view=day|week|month"""
+    """全台用電與供電能力。?view=day|week|month 每小時一筆; year|all 每日尖峰。"""
+    view, now = request.args.get("view", "day"), datetime.now()
     con = storage.connect()
     try:
-        return jsonify(grid.history(con, ENV_DAYS.get(request.args.get("view", "day"), 1), datetime.now()))
+        if view in ("year", "all"):
+            return jsonify(grid.daily_history(con, 365 if view == "year" else None, now))
+        return jsonify(grid.history(con, ENV_DAYS.get(view, 1), now))
     finally:
         con.close()
 

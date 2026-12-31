@@ -4,9 +4,12 @@
 台電每 10 分鐘更新一次。頁首: 有人開網頁才抓, 快取 10 分鐘 (status)。
 圖表: keeper.py 開一個獨立執行緒, 每小時抓一筆存進 grid_readings (start);
 連續 24 次沒有新資料就發一次通知 (台電改格式、網站掛掉或停止更新)。
+一年/全部的圖用每日尖峰 (grid_daily): 每天早上 9 點後抓一次台電的歷史檔 (update_daily)。
 """
 from __future__ import annotations
 
+import csv
+import io
 import json
 import threading
 import time
@@ -17,6 +20,11 @@ import requests
 import storage
 
 URL = "https://service.taipower.com.tw/data/opendata/apply/file/d006020/001.json"
+DAILY_URL = "https://service.taipower.com.tw/data/opendata/apply/file/{}/001.csv"
+DAILY_FULL = "d006005"                # 過去電力供需資訊: 有負載與供電能力, 但約晚一個月
+DAILY_RESERVE = ("d006004", "d006002")  # 前三年、今年的每日備轉容量: 只有備轉, 今年那份每天更新到昨天
+DAILY_HOUR = 9     # 每天幾點後抓每日資料 (今年那份約早上 8:45 更新)
+DAILY_LATE = 3     # 最新一天落後超過這麼多天才算沒有新資料
 TTL = 600          # 成功的結果快取秒數
 RETRY = 60         # 抓失敗後多久才再試
 CHECK_MINUTE = 8   # 每小時第幾分去抓 (整點那筆約晚 5 分鐘才上架)
@@ -128,6 +136,74 @@ def history(con, days: int, now: datetime) -> dict:
         {**dict(r), "light_name": LIGHTS.get(r["light"])} for r in rows]}
 
 
+def daily_light(reserve: float, rate: float) -> str:
+    """由每日實績換算燈號 (台電定義: 率 10% / 6%, 備轉 90 / 50 萬瓩)。"""
+    if reserve <= 50:
+        return "B"
+    if reserve <= 90:
+        return "R"
+    return "G" if rate >= 10 else "Y" if rate >= 6 else "O"
+
+
+def _daily_rows(name: str) -> list[tuple]:
+    """→ [(date, peak_load, supply, reserve, reserve_rate, derived)]; 用欄位名稱找, 格式變了會丟 KeyError。"""
+    r = requests.get(DAILY_URL.format(name), timeout=(10, 40))
+    r.raise_for_status()
+    out = []
+    for x in csv.DictReader(io.StringIO(r.content.decode("utf-8-sig"))):
+        reserve, rate = _num(x["備轉容量(萬瓩)"]), _num(x["備轉容量率(%)"])
+        if name == DAILY_FULL:
+            load, supply = _num(x["尖峰負載(萬瓩)"]), _num(x["淨尖峰供電能力(萬瓩)"])
+        elif reserve and rate:
+            load = round(reserve / rate * 100, 1)      # 備轉容量率 = 備轉容量 / 尖峰負載; 實測誤差 < 0.1%
+            supply = round(load + reserve, 1)
+        else:
+            continue
+        if None in (load, supply, reserve, rate):
+            continue
+        day = datetime.strptime(x["日期"].strip(), "%Y%m%d").date().isoformat()
+        out.append((day, load, supply, reserve, rate, int(name != DAILY_FULL)))
+    if not out:
+        raise ValueError(f"{name} 沒有資料")
+    return out
+
+
+def update_daily(now: datetime) -> tuple[str | None, str | None]:
+    """抓三份歷史檔存進 grid_daily; 回傳 (失敗原因, 最新日期)。反推的值不會蓋掉實際值。"""
+    why = None
+    con = storage.connect()
+    try:
+        for name in (*DAILY_RESERVE, DAILY_FULL):
+            try:
+                rows = _daily_rows(name)
+            except FETCH_ERRORS as e:
+                why = f"{name} 抓取或解析失敗 ({type(e).__name__})"
+                continue
+            con.executemany(
+                "INSERT INTO grid_daily VALUES (?,?,?,?,?,?) ON CONFLICT(date) DO UPDATE SET peak_load=excluded.peak_load,"
+                " supply=excluded.supply, reserve=excluded.reserve, reserve_rate=excluded.reserve_rate,"
+                " derived=excluded.derived WHERE excluded.derived <= grid_daily.derived", rows)
+            con.commit()
+        last = con.execute("SELECT MAX(date) FROM grid_daily").fetchone()[0]
+    finally:
+        con.close()
+    if why is None and last < (now - timedelta(days=DAILY_LATE)).date().isoformat():
+        why = f"每日資料停在 {last}"
+    return why, last
+
+
+def daily_history(con, days: int | None, now: datetime) -> dict:
+    """每日尖峰; days=None 是全部。格式跟 history() 一樣。"""
+    first = con.execute("SELECT MIN(date) FROM grid_daily").fetchone()[0] or now.date().isoformat()
+    since = first if days is None else max(first, (now - timedelta(days=days)).date().isoformat())
+    points = []
+    for r in con.execute("SELECT * FROM grid_daily WHERE date>=? ORDER BY date", (since,)):
+        light = daily_light(r["reserve"], r["reserve_rate"])
+        points.append({"ts": r["date"] + "T00:00", "load": r["peak_load"], "max_supply": r["supply"],
+                       "reserve_rate": r["reserve_rate"], "light": light, "light_name": LIGHTS[light]})
+    return {"since": since + "T00:00", "until": now.isoformat(timespec="minutes"), "points": points}
+
+
 def _slot(now: datetime) -> datetime:
     """now 之前最近一次該抓的時間 (每小時的第 CHECK_MINUTE 分)。"""
     t = now.replace(minute=CHECK_MINUTE, second=0, microsecond=0)
@@ -140,17 +216,28 @@ def step(state: dict, now: datetime, notify) -> bool:
     if last and datetime.fromisoformat(last) >= _slot(now):
         return False
     state["last_try"] = now.isoformat(timespec="seconds")     # 先記, 出錯也不會每分鐘重抓
-    why = record()
-    if why is None:
-        state["misses"] = 0
-        return True
-    state["misses"] = state.get("misses", 0) + 1
-    print(f"[{now:%m-%d %H:%M:%S}] 全台供電: 第 {state['misses']} 次沒有新資料: {why}", flush=True)
-    if state["misses"] % ALERT_MISSES == 0:                   # 一直沒恢復的話每 24 次 (一天) 再提醒一次
-        notify("⚠️ 台電全台供電資訊抓不到新資料",
-               f"連續 {state['misses']} 次 (每小時一次) 沒有新資料。\n最後一次的原因: {why}\n"
-               f"可能是台電改了格式或網站掛掉, 請確認: {URL}")
+    _count(state, "misses", "全台供電資訊", record(), URL, now, notify)
+    today = now.date().isoformat()
+    if "daily_last" not in state or (now.hour >= DAILY_HOUR and state.get("daily_done") != today):
+        why, last = update_daily(now)                         # 沒抓到昨天的資料就下個小時再試
+        state["daily_last"] = last
+        if why is None and last >= (now - timedelta(days=1)).date().isoformat():
+            state["daily_done"] = today
+        _count(state, "daily_misses", "全台每日尖峰資料", why, DAILY_URL.format(DAILY_RESERVE[-1]), now, notify)
     return True
+
+
+def _count(state: dict, key: str, what: str, why: str | None, url: str, now: datetime, notify) -> None:
+    """累計連續失敗次數, 每滿 ALERT_MISSES 次通知一次 (一直沒恢復會再提醒); 成功歸零。"""
+    if why is None:
+        state[key] = 0
+        return
+    state[key] = state.get(key, 0) + 1
+    print(f"[{now:%m-%d %H:%M:%S}] {what}: 第 {state[key]} 次沒有新資料: {why}", flush=True)
+    if state[key] % ALERT_MISSES == 0:
+        notify(f"⚠️ 台電{what}抓不到新資料",
+               f"連續 {state[key]} 次 (每小時一次) 沒有新資料。\n最後一次的原因: {why}\n"
+               f"可能是台電改了格式或網站掛掉, 請確認: {url}")
 
 
 def _loop(notify) -> None:
