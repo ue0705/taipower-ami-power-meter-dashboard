@@ -95,6 +95,15 @@ CREATE TABLE IF NOT EXISTS grid_readings (   -- 全台供電資訊 (grid.py 每�
     light        TEXT               -- 燈號 G/Y/O/R/B
 );
 
+CREATE TABLE IF NOT EXISTS grid_daily (      -- 全台每日尖峰 (台電開放資料, 2023 年起), 單位萬瓩
+    date         TEXT PRIMARY KEY,
+    peak_load    REAL NOT NULL,     -- 尖峰負載
+    supply       REAL NOT NULL,     -- 淨尖峰供電能力
+    reserve      REAL NOT NULL,     -- 備轉容量
+    reserve_rate REAL NOT NULL,     -- 備轉容量率 %
+    derived      INTEGER NOT NULL   -- 1 = 負載與供電能力由備轉容量和備轉容量率反推
+);
+
 CREATE TABLE IF NOT EXISTS sync_log (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
     started   TEXT NOT NULL,     -- ISO datetime
