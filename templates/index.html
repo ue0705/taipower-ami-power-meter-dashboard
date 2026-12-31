@@ -206,6 +206,7 @@
   .envSrc { margin: 10px 0 0; font-size: 12px; color: var(--mut); }
   .envCharts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   .envCharts .cv { position: relative; height: 220px; }
+  .gridCv { position: relative; height: 280px; margin-top: 12px; }
   @media (max-width: 900px) { .envCharts { grid-template-columns: minmax(0, 1fr); } }
   .plugH { margin: 20px 0 0; font-size: 15px; }
   .plugH small { margin-left: 10px; font-weight: 400; color: var(--mut); font-size: 12px; }
@@ -368,6 +369,7 @@
   <a href="#sec-env" id="navEnv" hidden>溫濕度</a>
   <a href="#sec-plug" id="navPlug" hidden>插座</a>
   <a href="#sec-daily">每日用電</a>
+  <a href="#sec-grid" id="navGrid" hidden>全台供電</a>
   <a href="#sec-day">單日對比</a>
   <a href="#alertCard">尖峰警示</a>
   <a href="#sec-bills">帳單</a>
@@ -432,6 +434,16 @@
         ・ 底色：<span class="dot" style="background:var(--wk)"></span>週末<span class="dot" style="background:rgba(255,197,46,0.45)"></span>國定假日</span>
     </div>
     <canvas id="chartDaily"></canvas>
+  </section>
+
+  <section class="card full" id="sec-grid" hidden>
+    <h2>全台供電</h2>
+    <div class="ctrl">
+      <label>範圍 <select id="gridView"><option value="day">最近 24 小時</option><option value="week">最近 7 天</option>
+        <option value="month">最近 30 天</option></select></label>
+    </div>
+    <div class="gridCv"><canvas id="chartGrid"></canvas></div>
+    <p class="envSrc">兩條線的距離就是供電餘裕，越靠近越吃緊。每小時記錄一筆，燈號不是「供電充裕」時會標出該燈號顏色的圓點。資料來源：台電開放資料。</p>
   </section>
 
   <section class="card full" id="sec-day">
@@ -1081,6 +1093,66 @@ const plugCharts = {};
 let PLUGS = [], plugKey = '', plugPhrase = 'yes pls off';
 const escHtml = t => String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const plugName = p => p.name.replace(/^M-/, '');
+// 時間軸 (溫濕度、全台供電共用): 刻度對齊整點 (日: 每 4 小時) 或午夜 (週: 每天, 月: 每 5 天)
+function timeAxis(view, r) {
+  const p = n => String(n).padStart(2, '0');
+  return {type: 'linear', min: new Date(r.since).getTime(), max: new Date(r.until).getTime(),
+    afterBuildTicks: axis => {
+      const d = new Date(axis.min), out = [];
+      d.setMinutes(0, 0, 0);
+      if (view === 'day') d.setHours(Math.ceil((d.getHours() + 1) / 4) * 4); else d.setHours(24);
+      while (d.getTime() <= axis.max) {
+        out.push({value: d.getTime()});
+        if (view === 'day') d.setHours(d.getHours() + 4); else d.setDate(d.getDate() + (view === 'week' ? 1 : 5));
+      }
+      axis.ticks = out;
+    },
+    ticks: {color: T.tick, maxRotation: 0, callback: ms => { const d = new Date(ms);
+      return view === 'day' ? `${p(d.getHours())}:${p(d.getMinutes())}` : `${d.getMonth() + 1}/${d.getDate()}`; }},
+    grid: {color: T.grid}};
+}
+// 虛線的資料, 圖例也畫虛線
+const dashLegend = ch => Chart.defaults.plugins.legend.labels.generateLabels(ch)
+  .map(l => ({...l, lineDash: ch.data.datasets[l.datasetIndex].borderDash?.length ? [5, 4] : []}));
+// ---------- 全台供電 (每小時一筆) ----------
+let chartGrid;
+async function loadGridHistory() {
+  const view = q('gridView').value;
+  const r = await api(`/api/grid/history?view=${view}`);
+  q('sec-grid').hidden = q('navGrid').hidden = !r.points.length;
+  if (!r.points.length) return;
+  const series = k => {
+    const out = [];
+    r.points.forEach(p => {
+      const ms = new Date(p.ts).getTime();
+      if (out.length && ms - out[out.length - 1].x > 150 * 60000) out.push({x: ms - 1, y: null});   // 缺 2.5 小時以上就斷線
+      out.push({x: ms, y: p[k], p});
+    });
+    return out;
+  };
+  const lamp = c => (GRID_LIGHTS.find(l => l[0] === c.raw?.p?.light) || [null, '#999'])[1];
+  const few = r.points.length < 3, warn = c => c.raw?.p && c.raw.p.light !== 'G';
+  chartGrid?.destroy();
+  chartGrid = new Chart(q('chartGrid'), {
+    type: 'line',
+    data: {datasets: [
+      {label: '目前用電', data: series('load'), borderColor: '#e8833a', borderWidth: 2, tension: .25,
+       backgroundColor: '#e8833a', pointRadius: c => warn(c) ? 4 : few ? 3 : 0,
+       pointBackgroundColor: c => warn(c) ? lamp(c) : '#e8833a', pointBorderColor: c => warn(c) ? lamp(c) : '#e8833a'},
+      {label: '最大供電能力 (今日預估)', data: series('max_supply'), borderColor: '#4c78d9', backgroundColor: '#4c78d9',
+       borderWidth: 2, borderDash: [6, 4], stepped: true, pointRadius: few ? 3 : 0},
+    ]},
+    options: {responsive: true, maintainAspectRatio: false, animation: false,
+      interaction: {mode: 'index', intersect: false},
+      scales: {x: timeAxis(view, r),
+               y: {grace: '10%', ticks: {color: T.tick}, grid: {color: T.grid}, title: {display: true, text: '萬瓩', color: T.tick}}},
+      plugins: {legend: {labels: {color: T.tick, usePointStyle: true, pointStyle: 'line', pointStyleWidth: 24, generateLabels: dashLegend}},
+                tooltip: {callbacks: {
+                  title: it => it.length ? new Date(it[0].parsed.x).toLocaleString('zh-TW', {hour12: false}) : '',
+                  label: c => `${c.dataset.label}: ${c.parsed.y.toLocaleString('zh-TW')} 萬瓩`,
+                  footer: it => { const p = it[0]?.raw.p; return p ? `備轉容量率 ${p.reserve_rate}% ・ ${p.light_name || '燈號未知'}` : ''; }}}}},
+  });
+}
 // ---------- 溫濕度紀錄 (HomePod + 氣象署戶外) ----------
 const ENV_COLORS = ['#22a06b', '#e8833a', '#4c78d9', '#b25fc4', '#d9534f', '#2aa7b8'];
 // 戶外都是虛線; 陽明山跟室內同色
@@ -1108,19 +1180,6 @@ async function loadEnv() {
   q('envCards').innerHTML = cards('in', r.rooms.filter(x => !x.outdoor)) + cards('out', outs);
   // x 軸用時間戳記; 中斷超過 25 分鐘 (月檢視 3 小時, 戶外每小時一筆所以 2.5 小時) 就斷線, 不把缺的資料連起來
   const gap = x => (q('envView').value === 'month' ? 180 : x.outdoor ? 150 : 25) * 60000;
-  const fmtT = ms => { const d = new Date(ms), p = n => String(n).padStart(2, '0');
-    return q('envView').value === 'day' ? `${p(d.getHours())}:${p(d.getMinutes())}` : `${d.getMonth() + 1}/${d.getDate()}`; };
-  // 刻度對齊整點 (日: 每 4 小時) 或午夜 (週: 每天, 月: 每 5 天)
-  const ticks = axis => {
-    const view = q('envView').value, d = new Date(axis.min), out = [];
-    d.setMinutes(0, 0, 0);
-    if (view === 'day') d.setHours(Math.ceil((d.getHours() + 1) / 4) * 4); else d.setHours(24);
-    while (d.getTime() <= axis.max) {
-      out.push({value: d.getTime()});
-      if (view === 'day') d.setHours(d.getHours() + 4); else d.setDate(d.getDate() + (view === 'week' ? 1 : 5));
-    }
-    axis.ticks = out;
-  };
   for (const [id, k] of [['chartTemp', 1], ['chartHum', 2]]) {
     envCharts[id]?.destroy();
     envCharts[id] = new Chart(q(id), {
@@ -1137,13 +1196,10 @@ async function loadEnv() {
       })},
       options: {responsive: true, maintainAspectRatio: false, animation: false,
         interaction: {mode: 'nearest', axis: 'x', intersect: false},
-        scales: {x: {type: 'linear', min: new Date(r.since).getTime(), max: new Date(r.until).getTime(),
-                     afterBuildTicks: ticks,
-                     ticks: {color: T.tick, maxRotation: 0, callback: fmtT}, grid: {color: T.grid}},
+        scales: {x: timeAxis(q('envView').value, r),
                  y: {grace: '10%', max: k === 2 ? 100 : undefined, ticks: {color: T.tick}, grid: {color: T.grid}}},
         plugins: {legend: {labels: {color: T.tick, usePointStyle: true, pointStyle: 'line', pointStyleWidth: 24,
-                             generateLabels: ch => Chart.defaults.plugins.legend.labels.generateLabels(ch)   // 戶外的圖例也畫虛線
-                               .map(l => ({...l, lineDash: ch.data.datasets[l.datasetIndex].borderDash.length ? [5, 4] : []}))}},
+                             generateLabels: dashLegend}},
                   tooltip: {callbacks: {title: it => new Date(it[0].parsed.x).toLocaleString('zh-TW', {hour12: false})}}}},
     });
   }
@@ -1239,6 +1295,10 @@ q('envView').value = localStorage.getItem('envView') || 'day';
 q('envView').addEventListener('change', () => { localStorage.setItem('envView', q('envView').value); loadEnv(); });
 loadEnv();
 setInterval(() => { if (!document.hidden) loadEnv(); }, 300000);
+q('gridView').value = localStorage.getItem('gridView') || 'day';
+q('gridView').addEventListener('change', () => { localStorage.setItem('gridView', q('gridView').value); loadGridHistory(); });
+loadGridHistory();
+setInterval(() => { if (!document.hidden) loadGridHistory(); }, 300000);
 q('plugView').value = localStorage.getItem('plugView') || 'day';
 q('plugView').addEventListener('change', () => { localStorage.setItem('plugView', q('plugView').value); loadPlug(); });
 
@@ -1271,7 +1331,7 @@ function setTheme(name) {
   const map = {[prev.off]: C.off, [prev.peak]: C.peak, [prev.ym]: C.ym};
   swapSeries(chartDaily, map); swapSeries(chart15, map); Object.values(plugCharts).forEach(ch => swapSeries(ch, map));
   q('themeSel').value = name;
-  recolorChart(chartDaily); recolorChart(chart15); [...Object.values(plugCharts), ...Object.values(envCharts)].forEach(recolorChart);
+  recolorChart(chartDaily); recolorChart(chart15); recolorChart(chartGrid); [...Object.values(plugCharts), ...Object.values(envCharts)].forEach(recolorChart);
   if (q('billView').value === 'chart' && BILLS) renderBills();   // 帳單圖的折線顏色跟主題走, 直接重畫
 }
 q('themeSel').value = document.documentElement.dataset.theme;
