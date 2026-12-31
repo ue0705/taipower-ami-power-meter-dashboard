@@ -248,6 +248,16 @@ def api_grid():
     return (jsonify(data), 200) if data else (jsonify({"error": "台電供電資訊暫時無法取得"}), 503)
 
 
+@app.route("/api/grid/history")
+def api_grid_history():
+    """每小時一筆的全台用電與供電能力。?view=day|week|month"""
+    con = storage.connect()
+    try:
+        return jsonify(grid.history(con, ENV_DAYS.get(request.args.get("view", "day"), 1), datetime.now()))
+    finally:
+        con.close()
+
+
 ENV_DAYS = {"day": 1, "week": 7, "month": 30}
 
 

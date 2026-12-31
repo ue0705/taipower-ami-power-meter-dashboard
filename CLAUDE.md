@@ -100,7 +100,7 @@
 | `costs.py` | `daily()`、`cycles()`、`current_cycle()`（本期估算）、`bill_check()` |
 | `ebill.py` / `bills.py` | 帳單明細頁解析、`bills` 資料表、`due()` 判斷何時該抓帳單；`bills.py` 也能解析 PDF（`bill_text.py` 需要 pypdf，只在 Mac 上用） |
 | `alerts.py` | 尖峰充電事件（`events()`）、`settings.json`（門檻）、`alerts_sent` 資料表（避免重複通知） |
-| `grid.py` | 台電全台即時供電與供電燈號（`/api/grid`，頁首顯示）；讀台電開放資料，有人開網頁才抓、快取 10 分鐘，不需登入、沒有背景輪詢 |
+| `grid.py` | 台電全台即時供電與供電燈號（`/api/grid`，頁首顯示）；讀台電開放資料，不需登入。頁首是有人開網頁才抓、快取 10 分鐘；`keeper.py` 的獨立執行緒另外每小時（第 8 分）抓一筆存進 `grid_readings`，給「全台供電」圖表（`/api/grid/history`）。連續 24 次沒有新資料（連不上、改格式、發布時間沒變）發一次 Discord，計數存在 `data/grid_state.json` |
 | `outdoor.py` | 戶外溫濕度：中央氣象署開放資料，測站列在 `STATIONS`（林口、文化大學、內湖），每站每小時一筆，免金鑰；由 `keeper.py` 的獨立執行緒抓，存進 `env_readings`（home=`戶外`） |
 | `env.py` / `env_push.py` | 溫濕度紀錄（HomePod）：HomeKit 只有 Apple 裝置讀得到，所以 `env_push.py` 在家裡的 Mac 上用 launchd 每 10 分鐘（切齊 00、10、20…分）跑「捷徑」讀值，POST 到 `/api/env`，NAS 存進 `env_readings`。捷徑 UUID 放在不進 git 的 `env_sensors.json`。這是唯一在 Mac 上常駐的部分，跟台電無關 |
 | `meters.py` | 從 `.env` 的 `AMI_METERS` 讀電號、名稱、電價種類 |
