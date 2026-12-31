@@ -376,8 +376,8 @@
   <a href="#sec-env" id="navEnv" hidden>溫濕度</a>
   <a href="#sec-plug" id="navPlug" hidden>插座</a>
   <a href="#sec-daily">每日用電</a>
-  <a href="#sec-grid" id="navGrid" hidden>全台供電</a>
   <a href="#sec-day">單日對比</a>
+  <a href="#sec-grid" id="navGrid" hidden>全台供電</a>
   <a href="#alertCard">尖峰警示</a>
   <a href="#sec-bills">帳單</a>
   <a href="#sessCard">台電 session</a>
@@ -443,17 +443,6 @@
     <canvas id="chartDaily"></canvas>
   </section>
 
-  <section class="card full" id="sec-grid" hidden>
-    <h2>全台供電</h2>
-    <div class="ctrl">
-      <label>範圍 <select id="gridView"><option value="day">最近 24 小時</option><option value="week">最近 7 天</option>
-        <option value="month">最近 30 天</option><option value="year">最近一年</option><option value="all">全部</option></select></label>
-    </div>
-    <div class="gridCv"><canvas id="chartGrid"></canvas></div>
-    <div class="gridSum" id="gridSum" hidden></div>
-    <p class="envSrc" id="gridNote"></p>
-  </section>
-
   <section class="card full" id="sec-day">
     <h2>單日用電 ・ 兩電號對比</h2>
     <div class="row">
@@ -470,6 +459,17 @@
     </div>
     <div class="kpi" id="kpi"></div>
     <canvas id="chart15" style="margin-top:14px;"></canvas>
+  </section>
+
+  <section class="card full" id="sec-grid" hidden>
+    <h2>全台供電</h2>
+    <div class="ctrl">
+      <label>範圍 <select id="gridView"><option value="day">最近 24 小時</option><option value="week">最近 7 天</option>
+        <option value="month">最近 30 天</option><option value="year">最近一年</option><option value="all">全部</option></select></label>
+    </div>
+    <div class="gridCv"><canvas id="chartGrid"></canvas></div>
+    <div class="gridSum" id="gridSum" hidden></div>
+    <p class="envSrc" id="gridNote"></p>
   </section>
 
   <section class="card full" id="alertCard">
