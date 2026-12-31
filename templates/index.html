@@ -215,6 +215,7 @@
   .gridSum .v span { white-space: nowrap; }
   .gridSum .v span, .gridSum small { font-size: 12px; font-weight: 500; color: var(--mut); }
   @media (max-width: 900px) { .envCharts { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 600px) { .gridSum .v span { display: block; } }
   .plugH { margin: 20px 0 0; font-size: 15px; }
   .plugH small { margin-left: 10px; font-weight: 400; color: var(--mut); font-size: 12px; }
   .plugSw { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
@@ -1164,14 +1165,14 @@ async function loadGridHistory() {
   if (r.points.length) q('sec-grid').hidden = q('navGrid').hidden = false;
   q('gridSum').hidden = !daily || !r.points.length;
   q('gridSum').innerHTML = daily ? gridSummary(r.points) : '';
-  q('gridNote').textContent = '兩條線的距離就是供電餘裕，越靠近越吃緊；燈號不是「供電充裕」時會標出該燈號顏色的圓點。' +
-    (daily ? '每天一筆，是當天用電最高時的數字，黃底是夏天；燈號由備轉容量率換算。' : view === 'month' ? '每小時一筆。' : '每 10 分鐘記錄一筆。') + '資料來源：台電開放資料。';
+  q('gridNote').textContent = '備轉率（綠線，看右邊的刻度）越低越吃緊，紅色虛線是 ' + r.low + '%' + (daily ? '；' : '，低於它會發 Discord；') + '燈號不是「供電充裕」時會標出該燈號顏色的圓點。' +
+    (daily ? '每天一筆，是當天用電最高時的數字，黃底是夏天；備轉率是當天尖峰的實績，燈號由它換算。' : view === 'month' ? '每小時一筆。' : '每 10 分鐘記錄一筆。') + (daily ? '' : '此刻備轉率由台電的「目前使用率」換算，誤差約 1 個百分點。') + '資料來源：台電開放資料。';
   const series = k => {
     const out = [];
     r.points.forEach(p => {
       const ms = new Date(p.ts).getTime();
       if (out.length && ms - out[out.length - 1].x > (daily ? 2880 : 150) * 60000) out.push({x: ms - 1, y: null});   // 缺 2.5 小時 (每日資料 2 天) 以上就斷線
-      out.push({x: ms, y: p[k], p});
+      out.push({x: ms, y: k === 'low' ? r.low : p[k], p});
     });
     return out;
   };
@@ -1186,17 +1187,24 @@ async function loadGridHistory() {
        pointBackgroundColor: c => warn(c) ? lamp(c) : '#e8833a', pointBorderColor: c => warn(c) ? lamp(c) : '#e8833a'},
       {label: daily ? '當時供電能力' : '最大供電能力 (今日預估)', data: series('max_supply'), borderColor: '#4c78d9', backgroundColor: '#4c78d9',
        borderWidth: view === 'all' ? 1.5 : 2, borderDash: daily ? [] : [6, 4], stepped: !daily, pointRadius: few ? 3 : 0},
+      {label: daily ? '尖峰備轉容量率 (右軸)' : '此刻備轉率 (右軸)', data: series('rate'), yAxisID: 'y2', borderColor: '#22a06b', backgroundColor: '#22a06b',
+       borderWidth: view === 'all' ? 1 : 2, tension: .25, pointRadius: few ? 3 : 0},
+      {label: `${daily ? '' : '警示'}門檻 ${r.low}% (右軸)`, data: series('low'), yAxisID: 'y2', borderColor: '#d9342b', backgroundColor: '#d9342b',
+       borderWidth: 1.5, borderDash: [4, 4], pointRadius: 0, pointHoverRadius: 0, spanGaps: true},
     ]},
     options: {responsive: true, maintainAspectRatio: false, animation: false,
       interaction: {mode: 'index', intersect: false},
+      // 一年/全部的線很密: 左軸從 0、右軸拉到 120%, 備轉率落在下半部, 不跟用電疊在一起
       scales: {x: timeAxis(view, r),
-               y: {grace: '10%', ticks: {color: T.tick}, grid: {color: T.grid}, title: {display: true, text: '萬瓩', color: T.tick}}},
+               y: {beginAtZero: daily, grace: daily ? 0 : '10%', ticks: {color: T.tick}, grid: {color: T.grid}, title: {display: true, text: '萬瓩', color: T.tick}},
+               y2: {position: 'right', beginAtZero: true, suggestedMax: daily ? 120 : 50, ticks: {color: T.tick, stepSize: daily ? 20 : 10, callback: v => daily && v > 60 ? '' : v + '%'}, grid: {display: false},
+                    title: {display: true, text: '備轉率', color: T.tick}}},
       plugins: {legend: {labels: {color: T.tick, usePointStyle: true, pointStyle: 'line', pointStyleWidth: 24, generateLabels: dashLegend}},
-                tooltip: {callbacks: {
+                tooltip: {filter: c => c.datasetIndex < 3, callbacks: {
                   title: it => !it.length ? '' : daily ? new Date(it[0].parsed.x).toLocaleDateString('zh-TW', {year: 'numeric', month: 'numeric', day: 'numeric', weekday: 'short'})
                     : new Date(it[0].parsed.x).toLocaleString('zh-TW', {hour12: false}),
-                  label: c => `${c.dataset.label}: ${c.parsed.y.toLocaleString('zh-TW')} 萬瓩`,
-                  footer: it => { const p = it[0]?.raw.p; return p ? `備轉容量率 ${p.reserve_rate}% ・ ${p.light_name || '燈號未知'}` : ''; }}}}},
+                  label: c => c.dataset.yAxisID === 'y2' ? `${c.dataset.label.replace(' (右軸)', '')}: ${daily ? '' : '約 '}${c.parsed.y}%` : `${c.dataset.label}: ${c.parsed.y.toLocaleString('zh-TW')} 萬瓩`,
+                  footer: it => { const p = it[0]?.raw.p; return !p ? '' : (daily ? '' : `台電預估今日尖峰備轉 ${p.reserve_rate}% ・ `) + (p.light_name || '燈號未知'); }}}}},
   });
   chartGrid.$summer = daily; chartGrid.draw();
 }

@@ -135,34 +135,40 @@ def record() -> tuple[str | None, dict | None]:
     return None, data
 
 
-def low_reserve(state: dict, data: dict, now: datetime, notify) -> None:
-    """用「目前使用率」換算此刻備轉率; 不用 reserve_rate, 那是今日尖峰的預估值, 整天幾乎不變。
+def now_rate(util: float | None) -> float | None:
+    """由「目前使用率」換算此刻備轉率 (%)。
 
     假設使用率 = 目前用電 / 此刻供電能力 (台電沒附定義); 使用率只給整數, 誤差約 1 個百分點。
     """
-    util = data["util_rate"]
-    if util <= 0:
-        return
-    rate = 100 / util * 100 - 100
-    if rate >= LOW_RESERVE:
+    return 100 / util * 100 - 100 if util and util > 0 else None
+
+
+def low_reserve(state: dict, data: dict, now: datetime, notify) -> None:
+    """看此刻備轉率; 不用 reserve_rate, 那是今日尖峰的預估值, 整天幾乎不變。"""
+    rate = now_rate(data["util_rate"])
+    if rate is None or rate >= LOW_RESERVE:
         return
     last = state.get("low_last")
     if last and now - datetime.fromisoformat(last) < LOW_GAP:
         return
     state["low_last"] = now.isoformat(timespec="seconds")
     notify(f"⚡ 全台此刻備轉率約 {rate:.1f}%（低於 {LOW_RESERVE}%）",
-           f"目前使用率: {util:g}%, 目前用電 {data['load']:,.0f} 萬瓩 ({data['updated'].replace('T', ' ')})\n"
+           f"目前使用率: {data['util_rate']:g}%, 目前用電 {data['load']:,.0f} 萬瓩 ({data['updated'].replace('T', ' ')})\n"
            f"台電預估今日尖峰備轉容量率: {data['reserve_rate']:.2f}% ({data['light_name'] or '燈號未提供'})")
+
+
+def _round(v: float | None) -> float | None:
+    return None if v is None else round(v, 1)
 
 
 def history(con, days: int, now: datetime) -> dict:
     since = (now - timedelta(days=days)).isoformat(timespec="minutes")
     # 30 天的圖每小時取第一筆就夠, 不然有四千多點
     thin = " GROUP BY substr(ts, 1, 13)" if days > 7 else " GROUP BY ts"
-    rows = con.execute("SELECT MIN(ts) AS ts, load, max_supply, reserve_rate, light FROM grid_readings"
+    rows = con.execute("SELECT MIN(ts) AS ts, load, util_rate, max_supply, reserve_rate, light FROM grid_readings"
                        f" WHERE ts>=?{thin} ORDER BY ts", (since,))
-    return {"since": since, "until": now.isoformat(timespec="minutes"), "points": [
-        {**dict(r), "light_name": LIGHTS.get(r["light"])} for r in rows]}
+    return {"since": since, "until": now.isoformat(timespec="minutes"), "low": LOW_RESERVE, "points": [
+        {**dict(r), "rate": _round(now_rate(r["util_rate"])), "light_name": LIGHTS.get(r["light"])} for r in rows]}
 
 
 def daily_light(reserve: float, rate: float) -> str:
@@ -229,8 +235,8 @@ def daily_history(con, days: int | None, now: datetime) -> dict:
     for r in con.execute("SELECT * FROM grid_daily WHERE date>=? ORDER BY date", (since,)):
         light = daily_light(r["reserve"], r["reserve_rate"])
         points.append({"ts": r["date"] + "T00:00", "load": r["peak_load"], "max_supply": r["supply"],
-                       "reserve_rate": r["reserve_rate"], "light": light, "light_name": LIGHTS[light]})
-    return {"since": since + "T00:00", "until": now.isoformat(timespec="minutes"), "points": points}
+                       "reserve_rate": r["reserve_rate"], "rate": r["reserve_rate"], "light": light, "light_name": LIGHTS[light]})
+    return {"since": since + "T00:00", "until": now.isoformat(timespec="minutes"), "low": LOW_RESERVE, "points": points}
 
 
 def _slot(now: datetime) -> datetime:
