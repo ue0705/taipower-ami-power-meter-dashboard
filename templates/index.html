@@ -217,6 +217,9 @@
     .envGrid.out small em { margin-left: 0; }
     .envCharts .cv { height: 280px; }
   }
+  .h2note { margin-left: 8px; font-size: 13px; font-weight: 400; color: var(--mut); }
+  .h2note span { display: inline-block; } .h2note a { color: var(--off); font-weight: 600; }
+  @media (max-width: 600px) { .h2note { display: block; margin: 4px 0 0; } }
   .envSrc { margin: 10px 0 0; font-size: 12px; color: var(--mut); }
   .envCharts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   .envCharts .cv { position: relative; height: 220px; }
@@ -421,7 +424,7 @@
   </section>
 
   <section class="card full" id="sec-env" hidden>
-    <h2>溫濕度紀錄</h2>
+    <h2>溫濕度紀錄 <small class="h2note"><span>HomePod 取自<a href="https://www.apple.com/tw/home-app/" target="_blank" rel="noopener">蘋果智慧家庭</a>，10 分鐘同步一次；</span><span>戶外取自<a href="https://www.cwa.gov.tw/V8/C/W/OBS_County.html?ID=63" target="_blank" rel="noopener">交通部中央氣象署</a>，1 小時同步一次</span></small></h2>
     <div class="ctrl">
       <label>範圍 <select id="envView"><option value="day">最近 24 小時</option><option value="week">最近 7 天</option>
         <option value="month">最近 30 天</option></select></label>
@@ -1283,7 +1286,7 @@ async function loadEnv() {
   });
   const outs = r.rooms.filter(x => x.outdoor);
   q('envSrc').hidden = !outs.length;
-  q('envSrc').textContent = '戶外（虛線）資料來源：中央氣象署，每小時一筆。' +
+  q('envSrc').textContent = '虛線是戶外。' +
     outs.filter(x => x.station).map(x => `${x.station.split('(')[0]}在${x.place}`).join('；') + '。';
   const num = (v, d) => v == null ? '—' : v.toFixed(d);
   const cards = (cls, list) => !list.length ? '' : `<div class="envGrid ${cls}" style="--n:${list.length}">${list.map(x => `<div>
