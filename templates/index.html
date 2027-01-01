@@ -8,7 +8,18 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" integrity="sha384-NrKB+u6Ts6AtkIhwPixiKTzgSKNblyhlk0Sohlgar9UHUBzai/sgnNNWWd291xqt" crossorigin="anonymous"></script>
-<script>document.documentElement.dataset.theme = localStorage.getItem('theme') || 'dark';</script>
+<script>
+// 「自動」主題: 算台北此刻的太陽高度, 日出到日落用日間, 其餘用夜色 (跟裝置時區無關)
+function autoTheme(t = new Date()) {
+  const rad = Math.PI / 180, n = (t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 86400000 + 1, b = 2 * Math.PI * (n - 81) / 365;
+  const decl = 23.44 * Math.sin(b) * rad, eot = 9.87 * Math.sin(2 * b) - 7.53 * Math.cos(b) - 1.5 * Math.sin(b);   // 赤緯; 均時差 (分)
+  const hour = t.getUTCHours() + t.getUTCMinutes() / 60 + 121.5 / 15 + eot / 60, h = (hour - 12) * 15 * rad, lat = 25.05 * rad;
+  return Math.sin(lat) * Math.sin(decl) + Math.cos(lat) * Math.cos(decl) * Math.cos(h) > Math.sin(-0.833 * rad) ? 'light' : 'dark';
+}
+const themePref = () => localStorage.getItem('theme') || 'dark';
+const themeNow = () => themePref() === 'auto' ? autoTheme() : themePref();
+document.documentElement.dataset.theme = themeNow();
+</script>
 <style>
   /* 綠電插畫風: 淡綠底、白色圓角卡片; 日間/夜色用 light-dark(), 由 data-theme 切換 color-scheme */
   :root {
@@ -98,7 +109,10 @@
   #sun .face { fill: none; stroke: #5b3d00; stroke-width: 3; stroke-linecap: round; display: none; }
   #sun .eye { fill: #5b3d00; stroke: none; } #sun .tear { fill: #4aa3ff; stroke: #ffffff; stroke-width: 1; }
   #sun.happy .happy, #sun.sad .sad { display: block; }
-  #sun.sad .sun { fill: light-dark(#f3b64a, #d99a2e); }
+  #sun.sad .sun { fill: #f3b64a; }
+  #sun .moon { fill: #f7e7a6; } #sun.sad .moon { fill: #d9c98c; } #sun:focus-visible .moon { stroke: var(--ink); stroke-width: 2; }
+  #sun .night .face { stroke-width: 2; }
+  :root[data-theme="dark"] #sun .day, :root[data-theme="light"] #sun .night { display: none; }
   .sunTip { position: fixed; z-index: 50; width: max-content; max-width: min(340px, calc(100vw - 24px)); padding: 12px 14px; border-radius: 12px;
             background: var(--panel); color: var(--ink); border: 1px solid var(--rule); box-shadow: 0 8px 28px rgba(0,0,0,.28);
             font-size: 13px; line-height: 1.5; pointer-events: none; }
@@ -316,6 +330,7 @@
       </g>
       <g id="sun" tabindex="0" role="button" aria-label="同步狀態讀取中" aria-describedby="sunTip">
         <circle class="sun-halo" cx="1110" cy="60" r="48"/>
+        <g class="day">
         <circle class="sun" cx="1110" cy="60" r="32"/>
         <g class="face happy">
           <circle class="eye" cx="1099" cy="53" r="3.6"/><circle class="eye" cx="1121" cy="53" r="3.6"/>
@@ -326,6 +341,20 @@
           <circle class="eye" cx="1099" cy="54" r="3.6"/><circle class="eye" cx="1121" cy="54" r="3.6"/>
           <path d="M1097,77 Q1110,63 1123,77"/>
           <path class="tear" d="M1126,60 q6,9 0,12 q-6,-3 0,-12Z"/>
+        </g>
+        </g>
+        <g class="night">
+        <path class="moon" d="M1113.3,26.2 A34,34 0 1 0 1141.9,71.8 A27,27 0 1 1 1113.3,26.2Z"/>
+        <g class="face happy">
+          <circle class="eye" cx="1086" cy="63" r="2.4"/><circle class="eye" cx="1098" cy="66" r="2.4"/>
+          <path d="M1082,71 Q1088,81 1098,75"/>
+        </g>
+        <g class="face sad">
+          <path d="M1081.5,59 L1087,57 M1101,62 L1096,59"/>
+          <circle class="eye" cx="1086" cy="64" r="2.4"/><circle class="eye" cx="1098" cy="67" r="2.4"/>
+          <path d="M1083,77 Q1091,70 1097,80"/>
+          <path class="tear" d="M1101,70 q4.5,7 0,9 q-4.5,-2 0,-9Z"/>
+        </g>
         </g>
       </g>
 
@@ -395,7 +424,8 @@
 <div class="toolbar">
   <span class="brand">台電 AMI Dashboard<span class="ver">v{{ version }} · build {{ build_time }}</span></span>
   <span class="status" id="syncStatus">同步狀態載入中…</span>
-  <select id="themeSel" title="畫面風格">
+  <select id="themeSel" title="畫面風格 (自動: 日出到日落用日間, 其餘用夜色)">
+    <option value="auto">🌗 自動</option>
     <option value="dark">🌙 夜色</option>
     <option value="light">☀️ 日間</option>
   </select>
@@ -1103,7 +1133,7 @@ async function loadStatus() {
         <td>${r.last_date ?? '-'}</td><td>${r.days ?? 0}</td></tr>`).join('');
 }
 
-// ---------- 太陽: 同步全部正常 = 笑臉, 有問題 = 哭臉, 滑過/點一下看是哪一項 ----------
+// ---------- 太陽 (夜色是月亮): 同步全部正常 = 笑臉, 有問題 = 哭臉, 滑過/點一下看是哪一項 ----------
 async function loadHealth() {
   const h = await api('/api/health').catch(() => null);
   const bad = h ? h.problems : [{name: '連不到 dashboard', why: '網頁沒辦法從 NAS 取得狀態'}];
@@ -1440,19 +1470,26 @@ function swapSeries(ch, map) {
     if (ds[k] != null) ds[k] = Array.isArray(ds[k]) ? ds[k].map(f) : f(ds[k]);
   }));
 }
-function setTheme(name) {
+function setTheme(pref) {          // 'auto' | 'light' | 'dark'
+  localStorage.setItem('theme', pref);
+  q('themeSel').value = pref;
+  applyTheme();
+}
+function applyTheme() {
+  const name = themeNow();
+  if (document.documentElement.dataset.theme === name) return;
   document.documentElement.dataset.theme = name;
-  localStorage.setItem('theme', name);
   const prev = {...C};
   T = THEMES[name] || THEMES.dark; C.grid = T.grid; C.tick = T.tick; C.off = T.off; C.peak = T.peak; C.ym = T.ym;
   const map = {[prev.off]: C.off, [prev.peak]: C.peak, [prev.ym]: C.ym};
   swapSeries(chartDaily, map); swapSeries(chart15, map); Object.values(plugCharts).forEach(ch => swapSeries(ch, map));
-  q('themeSel').value = name;
   recolorChart(chartDaily); recolorChart(chart15); recolorChart(chartGrid); [...Object.values(plugCharts), ...Object.values(envCharts)].forEach(recolorChart);
   if (q('billView').value === 'chart' && BILLS) renderBills();   // 帳單圖的折線顏色跟主題走, 直接重畫
 }
-q('themeSel').value = document.documentElement.dataset.theme;
+q('themeSel').value = themePref();
 q('themeSel').addEventListener('change', e => setTheme(e.target.value));
+setInterval(applyTheme, 60000);      // 自動: 網頁一直開著, 到日出/日落也會換
+document.addEventListener('visibilitychange', () => { if (!document.hidden) applyTheme(); });
 
 async function reloadAll() {
   await loadSettings();
