@@ -199,8 +199,10 @@
   .envGrid { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
   .envGrid > div { background: var(--soft); border: 1px solid var(--rule); border-radius: 14px; padding: 12px 14px; }
   .envGrid b { white-space: nowrap; display: flex; align-items: center; gap: 7px; font-size: 14px; }
-  .envGrid b i { width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
+  .envGrid b i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
   .envGrid small em { margin-left: auto; white-space: nowrap; font-style: normal; font-size: 12px; font-weight: 500; color: var(--mut); }
+  .envGrid.out b { white-space: normal; } .envGrid b span span { white-space: nowrap; }
+  .envGrid small a { color: var(--off); font-weight: 600; }
   .envGrid .v { font-size: 28px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
   .envGrid .v span { font-size: 15px; font-weight: 500; color: var(--mut); margin-left: 10px; }
   .envGrid small { display: flex; flex-wrap: wrap; gap: 0 6px; font-size: 12px; color: var(--mut); }
@@ -1276,18 +1278,18 @@ async function loadEnv() {
   if (!r.rooms.length) return;
   r.rooms.forEach((x, i) => {
     x.color = x.outdoor ? OUT_COLORS[x.room] || '#8793a1' : ENV_COLORS[i % ENV_COLORS.length];
-    x.name = x.outdoor ? `${x.room}戶外` : `${x.room} HomePod`;     // 室內的感測器都是 HomePod
-    x.tag = x.outdoor ? x.station || '氣象署' : x.home !== x.room ? x.home : '';
+    x.name = x.outdoor ? x.station || `${x.room}戶外` : `${x.room} HomePod`;     // 室內的感測器都是 HomePod
+    x.tag = x.outdoor ? '' : x.home !== x.room ? x.home : '';
   });
   const outs = r.rooms.filter(x => x.outdoor);
   q('envSrc').hidden = !outs.length;
   q('envSrc').textContent = '戶外（虛線）資料來源：中央氣象署，每小時一筆。' +
-    outs.filter(x => x.station).map(x => `${x.station}（${x.place}）`).join('、');
+    outs.filter(x => x.station).map(x => `${x.room}測站在${x.place}`).join('；') + '。';
   const num = (v, d) => v == null ? '—' : v.toFixed(d);
   const cards = (cls, list) => !list.length ? '' : `<div class="envGrid ${cls}" style="--n:${list.length}">${list.map(x => `<div>
-      <b><i style="--c:${x.color}"></i>${escHtml(x.name)}</b>
+      <b><i style="--c:${x.color}"></i><span>${escHtml(x.name).replace('(', '<wbr><span>(')}${x.name.includes('(') ? '</span>' : ''}</span></b>
       <div class="v">${num(x.temp, 1)}°<span>${num(x.humidity, 0)}%</span></div>
-      <small>${x.ts.slice(5, 16).replace('-', '/').replace('T', ' ')}${x.age_min > (x.outdoor ? 150 : 30) ? '<span style="color:var(--peak)">未更新</span>' : ''}${x.tag ? `<em>${escHtml(x.tag)}</em>` : ''}</small>
+      <small>${x.ts.slice(5, 16).replace('-', '/').replace('T', ' ')}${x.age_min > (x.outdoor ? 150 : 30) ? '<span style="color:var(--peak)">未更新</span>' : ''}${x.tag ? `<em>${escHtml(x.tag)}</em>` : ''}${x.url ? `<em><a href="${escHtml(x.map)}" target="_blank" rel="noopener" title="在 Google 地圖看測站位置">地點</a> / <a href="${escHtml(x.url)}" target="_blank" rel="noopener" title="氣象署測站觀測資料">連結</a></em>` : ''}</small>
     </div>`).join('')}</div>`;
   q('envCards').innerHTML = cards('in', r.rooms.filter(x => !x.outdoor)) + cards('out', outs);
   // x 軸用時間戳記; 中斷超過 25 分鐘 (月檢視 3 小時, 戶外每小時一筆所以 2.5 小時) 就斷線, 不把缺的資料連起來
