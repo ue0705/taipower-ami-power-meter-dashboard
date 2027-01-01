@@ -69,8 +69,8 @@ def check(con, now: datetime, plug_hosts: list[str]) -> dict:
     # 公開資料
     out.append(_item("全台供電", _one(con, "SELECT MAX(ts) FROM grid_readings"), GRID_LATE, now))
     out.append(_item("全台每日尖峰", _one(con, "SELECT MAX(date) FROM grid_daily"), DAILY_LATE + timedelta(days=1), now))
-    sts = [_item(f"戶外 {name}", _one(con, "SELECT MAX(ts) FROM env_readings WHERE home=? AND room=?", env.OUTDOOR, name),
-                 OUTDOOR_LATE, now) for name in outdoor.info()]
+    sts = [_item(st["station"], _one(con, "SELECT MAX(ts) FROM env_readings WHERE home=? AND room=?", env.OUTDOOR, name),
+                 OUTDOOR_LATE, now) for name, st in outdoor.info().items()]
     if any(s["ok"] for s in sts):      # 同一份檔案, 別站有資料 = 抓取正常, 是這一站缺測
         for s in sts:
             s["why"] += "" if s["ok"] else "，其他測站正常，是這個氣象站沒有資料"
