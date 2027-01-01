@@ -16,10 +16,13 @@ import env
 import storage
 
 URL = "https://cwaopendata.s3.ap-northeast-1.amazonaws.com/Observation/O-A0001-001.json"
-STATIONS = {                   # 測站代碼: (名稱, 測站所在, 位置, 緯度,經度)
-    "C0AH50": ("林口", "林口高中", "新北市林口區，海拔 275 公尺", "25.072181,121.380839"),
-    "A0A460": ("陽明山", "文化大學", "臺北市士林區，海拔 424 公尺", "25.136050,121.539870"),
-    "C0A9F0": ("內湖", "內湖高工", "臺北市內湖區，海拔 35 公尺", "25.079422,121.575450"),
+STATIONS = {                   # 測站代碼: (資料庫裡的名稱, 顯示名稱, 位置, 緯度,經度)
+    "C0AH50": ("林口", "林口測站(林口高中)", "新北市林口區，海拔 275 公尺", "25.072181,121.380839"),
+    # 文化大學站 2026-12-31 23:00 後缺測, 暫時用天母站, 接在同一條「陽明山」紀錄後面。恢復後換回這行:
+    # "A0A460": ("陽明山", "陽明山測站(文化大學)", "臺北市士林區，海拔 424 公尺", "25.136050,121.539870"),
+    "C0A9C0": ("陽明山", "天母測站(三玉國小)", "臺北市士林區，海拔 35 公尺（暫代缺測的文化大學站；2026/12/31 以前的紀錄是文化大學站，海拔 424 公尺）",
+               "25.117494,121.537169"),
+    "C0A9F0": ("內湖", "內湖測站(內湖高工)", "臺北市內湖區，海拔 35 公尺", "25.079422,121.575450"),
 }
 CHECK_SECONDS = 600
 MIN_AGE = timedelta(minutes=65)  # 觀測每小時一筆, 發布約晚 10～40 分鐘
@@ -41,10 +44,10 @@ def _value(v, lo: float, hi: float) -> float | None:
 
 def info() -> dict[str, dict]:
     """名稱 → 測站名稱、位置與連結, 給 dashboard 顯示。座標 (WGS84) 來自觀測檔; 氣象署網頁的 ID 是前 5 碼。"""
-    return {name: {"station": f"{name}測站({site})", "place": place,
+    return {name: {"station": station, "place": place,
                    "map": f"https://www.google.com/maps/search/?api=1&query={gps}",
                    "url": f"https://www.cwa.gov.tw/V8/C/W/OBS_Station.html?ID={sid[:5]}"}
-            for sid, (name, site, place, gps) in STATIONS.items()}
+            for sid, (name, station, place, gps) in STATIONS.items()}
 
 
 def parse(payload: dict) -> dict[str, tuple[datetime, float | None, float | None]]:
