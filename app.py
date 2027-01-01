@@ -28,6 +28,7 @@ import alerts
 import costs
 import env
 import grid
+import health
 import outdoor
 import tariff
 import tapo
@@ -240,6 +241,16 @@ def api_plug():
 def api_version():
     return jsonify({"version": version.VERSION,
                     "build_time": version.build_time().isoformat(timespec="seconds")})
+
+
+@app.route("/api/health")
+def api_health():
+    """每種同步資料正不正常 (首頁太陽的表情)。"""
+    con = storage.connect()
+    try:
+        return jsonify(health.check(con, datetime.now(), tapo.hosts() if tapo.enabled() else []))
+    finally:
+        con.close()
 
 
 @app.route("/api/grid")
